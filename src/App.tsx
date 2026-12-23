@@ -1,27 +1,34 @@
-import React from 'react';
+import { demoRole } from './lib/demoSession';
+import React, { lazy, Suspense } from 'react';
 import { LabPulseProvider, useLabPulse } from './context/LabPulseContext';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { ToastContainer } from './components/common/ToastContainer';
-import { LabSpaceModule } from './components/labs/LabSpaceModule';
-import { HardwareLendingModule } from './components/hardware/HardwareLendingModule';
-import { MyPassesModule } from './components/student/MyPassesModule';
-import { SupervisorModule } from './components/supervisor/SupervisorModule';
-import { OfficerScanStation } from './components/admin/OfficerScanStation';
-import { SmartWaitlistModule } from './components/waitlist/SmartWaitlistModule';
-import { TelemetryModule } from './components/telemetry/TelemetryModule';
-import { AuditTrailModule } from './components/audit/AuditTrailModule';
-import { MessagesModule } from './components/notifications/MessagesModule';
-import { ReportsManagementModule } from './components/admin/ReportsManagementModule';
 import { ReportDefectModal } from './components/maintenance/ReportDefectModal';
-import { FloatingReportButton } from './components/common/FloatingReportButton';
-import { AuthPage } from './components/auth/AuthPage';
+
+import { AppErrorBoundary, StatusPage } from './components/layout/StatusPage';
+
+const Dashboard = lazy(() => import('./components/layout/Dashboard').then((module) => ({ default: module.Dashboard })));
+const LabSpaceModule = lazy(() => import('./components/labs/LabSpaceModule').then((module) => ({ default: module.LabSpaceModule })));
+const HardwareLendingModule = lazy(() => import('./components/hardware/HardwareLendingModule').then((module) => ({ default: module.HardwareLendingModule })));
+const MyPassesModule = lazy(() => import('./components/student/MyPassesModule').then((module) => ({ default: module.MyPassesModule })));
+const SupervisorModule = lazy(() => import('./components/supervisor/SupervisorModule').then((module) => ({ default: module.SupervisorModule })));
+const OfficerScanStation = lazy(() => import('./components/admin/OfficerScanStation').then((module) => ({ default: module.OfficerScanStation })));
+const SmartWaitlistModule = lazy(() => import('./components/waitlist/SmartWaitlistModule').then((module) => ({ default: module.SmartWaitlistModule })));
+const TelemetryModule = lazy(() => import('./components/telemetry/TelemetryModule').then((module) => ({ default: module.TelemetryModule })));
+const AuditTrailModule = lazy(() => import('./components/audit/AuditTrailModule').then((module) => ({ default: module.AuditTrailModule })));
+const MessagesModule = lazy(() => import('./components/notifications/MessagesModule').then((module) => ({ default: module.MessagesModule })));
+const ReportsManagementModule = lazy(() => import('./components/admin/ReportsManagementModule').then((module) => ({ default: module.ReportsManagementModule })));
+const AccountPage = lazy(() => import('./components/layout/AccountPage').then((module) => ({ default: module.AccountPage })));
+const AuthPage = lazy(() => import('./components/auth/AuthPage').then((module) => ({ default: module.AuthPage })));
 
 const MainContent: React.FC = () => {
   const { activeTab } = useLabPulse();
 
   return (
-    <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-6 transition-all duration-300">
+    <main className="workspace-main">
+      {activeTab === 'dashboard' && <Dashboard />}
+      {activeTab === 'account' && <AccountPage />}
       {activeTab === 'labs' && <LabSpaceModule />}
       {activeTab === 'hardware' && <HardwareLendingModule />}
       {activeTab === 'my-passes' && <MyPassesModule />}
@@ -41,7 +48,7 @@ const AppContainer: React.FC = () => {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+      <div className="workspace-auth min-h-screen flex flex-col">
         <AuthPage />
         <ToastContainer />
       </div>
@@ -49,9 +56,11 @@ const AppContainer: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+    <div className="workspace-shell">
       {/* Floating Apple-Style Dynamic Navbar */}
       <Navbar />
+      <div className="pulse-workspace">
+      {demoRole && <p className="mt-3 text-center text-xs font-medium text-slate-600">Demo mode · Sample data only</p>}
 
       {/* Dynamic Main Workspace Module */}
       <MainContent />
@@ -59,23 +68,29 @@ const AppContainer: React.FC = () => {
       {/* Defect Reporting Modal (Triggered by [REPORT DEFECT] button) */}
       <ReportDefectModal />
 
-      {/* Floating Circle Report Defect Button (Students, Lecturers & Officers) */}
-      <FloatingReportButton />
-
       {/* Global Toast Alerts */}
       <ToastContainer />
 
       {/* Institutional Footer */}
       <Footer />
+      </div>
     </div>
   );
 };
 
 export const App: React.FC = () => {
+  if (import.meta.env.VITE_MAINTENANCE_MODE === 'true') {
+    return <StatusPage status="maintenance" />;
+  }
+
   return (
-    <LabPulseProvider>
-      <AppContainer />
-    </LabPulseProvider>
+    <AppErrorBoundary>
+      <LabPulseProvider>
+        <Suspense fallback={<StatusPage status="loading" />}>
+          <AppContainer />
+        </Suspense>
+      </LabPulseProvider>
+    </AppErrorBoundary>
   );
 };
 

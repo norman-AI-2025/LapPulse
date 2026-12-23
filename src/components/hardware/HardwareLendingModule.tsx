@@ -55,11 +55,9 @@ export const HardwareLendingModule: React.FC = () => {
     <div className="space-y-4 max-w-6xl mx-auto pb-12 animate-in fade-in duration-200">
       
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2">
+      <div className="pulse-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            FCSIT Hardware Vault
-          </h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Book hardware</h1>
         </div>
 
         {/* Search */}

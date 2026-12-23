@@ -152,6 +152,7 @@ export interface HardwareItem {
 
 export type LoanStatus = 
   | 'Pending Approval'
+  | 'Approved / Awaiting Pickup'
   | 'Active / Issued'
   | 'Returned'
   | 'Overdue'

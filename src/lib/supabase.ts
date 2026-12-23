@@ -1,3 +1,4 @@
+import { demoRole } from './demoSession';
 import { createClient } from '@supabase/supabase-js';
 import { 
   LabRoom, 
@@ -7,20 +8,23 @@ import {
   MaintenanceReport, 
   WaitlistEntry, 
   AuditLog, 
-  UserProfile 
+  UserProfile,
+  DefectRecord,
+  LoanHistoryRecord
 } from '../types';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
 export const isSupabaseConfigured = (): boolean => {
-  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && !SUPABASE_URL.includes('your-project'));
+  return !demoRole && Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && !SUPABASE_URL.includes('your-project'));
 };
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    persistSession: true,
-    autoRefreshToken: true,
+    persistSession: !demoRole,
+    autoRefreshToken: !demoRole,
+    detectSessionInUrl: !demoRole,
   },
   realtime: {
     params: {
@@ -364,6 +368,23 @@ export const dbUpsertLoan = async (loan: HardwareLoan) => {
   }
 };
 
+export const dbTransitionLoan = async (
+  loan: HardwareLoan, previousStatus: HardwareLoan['status'],
+  returned?: { history: LoanHistoryRecord; defect?: DefectRecord }
+) => {
+  const { status, condition_out, condition_in, audit_notes, checklist } = mapLoanToDb(loan);
+  try {
+    const { error } = await supabase.rpc('transition_hardware_loan', {
+      loan_id: loan.id, previous_status: previousStatus, next_status: status,
+      inspection_out: condition_out, inspection_in: condition_in, notes: audit_notes, inspection_checklist: checklist,
+      return_history: returned?.history ?? null, return_defect: returned?.defect ?? null,
+    });
+    return error?.message ?? null;
+  } catch {
+    return 'Could not reach the database. Try again.';
+  }
+};
+
 export const dbUpsertReport = async (report: MaintenanceReport) => {
   if (!isSupabaseConfigured()) return;
   try {
@@ -417,7 +438,8 @@ export const dbUpsertRoom = async (room: LabRoom) => {
 export const dbUpsertHardware = async (hw: HardwareItem) => {
   if (!isSupabaseConfigured()) return;
   try {
-    const { error } = await supabase.from('hardware').upsert(mapHardwareToDb(hw));
+    const { health_percentage, status, defects } = mapHardwareToDb(hw);
+    const { error } = await supabase.from('hardware').update({ health_percentage, status, defects }).eq('id', hw.id);
     if (error) console.warn('Supabase hardware.upsert error:', error.message);
   } catch (err) {
     console.warn('Supabase hardware.upsert exception:', err);

@@ -1,3 +1,4 @@
+import { demoRole } from '../lib/demoSession';
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { sounds } from '../utils/audio';
@@ -7,7 +8,9 @@ import {
   LabRoom, 
   LabBooking, 
   HardwareItem, 
-  HardwareLoan, 
+  HardwareLoan,
+  DefectRecord,
+  LoanHistoryRecord,
   WaitlistEntry, 
   AuditLog, 
   TimeSlotString,
@@ -33,7 +36,7 @@ import {
   INITIAL_MAINTENANCE_REPORTS,
   getTodayDateString 
 } from '../data/initialData';
-import { isSlotWithin2Hours, getEarliestBookingTimeStr } from '../utils/timeUtils';
+import { bookingSlotKey, getMalaysiaDate, isSlotOverlapping, normalizeBookingDate, parseTimeToMinutes, isSlotWithin2Hours, getEarliestBookingTimeStr } from '../utils/timeUtils';
 import {
   supabase,
   isSupabaseConfigured,
@@ -48,6 +51,7 @@ import {
   dbUpsertBooking,
   dbDeleteBooking,
   dbUpsertLoan,
+  dbTransitionLoan,
   dbUpsertReport,
   dbUpsertWaitlist,
   dbDeleteWaitlist,
@@ -117,7 +121,6 @@ interface LabPulseContextType {
   approveBooking: (bookingId: string, note?: string) => void;
   rejectBooking: (bookingId: string, reason?: string) => void;
   cancelBooking: (bookingId: string) => void;
-  autoCancelExpiredBooking: (bookingId: string) => void;
   checkInBooking: (tokenCodeOrId: string) => { success: boolean; message: string; booking?: LabBooking };
   checkOutBooking: (tokenCodeOrId: string) => { success: boolean; message: string; booking?: LabBooking };
   markNoShow: (bookingId: string) => void;
@@ -130,10 +133,10 @@ interface LabPulseContextType {
     dueDate: string;
     requestDate?: string;
   }) => { success: boolean; message: string; loan?: HardwareLoan };
-  approveLoan: (loanId: string) => void;
-  rejectLoan: (loanId: string, reason?: string) => void;
-  verifyAndIssueLoan: (tokenCodeOrId: string, checklist: { chassisIntact: boolean; accessoriesIncluded: boolean; powersOnWithoutError: boolean }, notes?: string) => { success: boolean; message: string };
-  processReturn: (tokenCodeOrId: string, returnCondition: 'Excellent' | 'Good' | 'Minor Scratches' | 'Needs Service', checklist: { chassisIntact: boolean; accessoriesIncluded: boolean; powersOnWithoutError: boolean }, defectNotes?: string) => { success: boolean; message: string };
+  approveLoan: (loanId: string) => Promise<void>;
+  rejectLoan: (loanId: string, reason?: string) => Promise<void>;
+  verifyAndIssueLoan: (tokenCodeOrId: string, checklist: { chassisIntact: boolean; accessoriesIncluded: boolean; powersOnWithoutError: boolean }, notes?: string) => Promise<{ success: boolean; message: string }>;
+  processReturn: (tokenCodeOrId: string, returnCondition: 'Excellent' | 'Good' | 'Minor Scratches' | 'Needs Service', checklist: { chassisIntact: boolean; accessoriesIncluded: boolean; powersOnWithoutError: boolean }, defectNotes?: string) => Promise<{ success: boolean; message: string }>;
   reportDefect: (hardwareId: string, issue: string, severity: 'Minor' | 'Moderate' | 'Critical') => void;
   
   // Waitlist Actions
@@ -192,6 +195,8 @@ interface LabPulseContextType {
 const LabPulseContext = createContext<LabPulseContextType | undefined>(undefined);
 
 // LocalStorage Keys - Brand new clean release v2
+const sessionStorageForMode = demoRole ? window.sessionStorage : window.localStorage;
+
 const STORAGE_KEYS = {
   ROLE: 'labpulse_current_role_v2',
   AUTH: 'labpulse_auth_status_v2',
@@ -210,12 +215,12 @@ const STORAGE_KEYS = {
 
 // Automatic purge of outdated demo storage keys on load
 try {
-  if (typeof window !== 'undefined' && window.localStorage) {
+  if (!demoRole) {
     const validKeySet = new Set(Object.values(STORAGE_KEYS));
-    const allKeys = Object.keys(localStorage);
+    const allKeys = Object.keys(sessionStorageForMode);
     for (const k of allKeys) {
       if (k.startsWith('labpulse_') && !validKeySet.has(k)) {
-        localStorage.removeItem(k);
+        sessionStorageForMode.removeItem(k);
       }
     }
   }
@@ -226,7 +231,7 @@ try {
 export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   // Registered Users Registry
   const [usersRecord, setUsersRecord] = useState<Record<string, UserProfile>>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.USERS_LIST);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.USERS_LIST);
     if (saved) {
       try {
         return { ...USERS, ...JSON.parse(saved) };
@@ -239,13 +244,14 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Current user role
   const [currentRole, setCurrentRole] = useState<UserRole>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ROLE);
+    const saved = demoRole || sessionStorageForMode.getItem(STORAGE_KEYS.ROLE);
     return (saved as UserRole) || 'student';
   });
 
   // Active User Profile
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
-    const savedUser = localStorage.getItem(STORAGE_KEYS.ACTIVE_USER);
+    if (demoRole) return USERS[demoRole];
+    const savedUser = sessionStorageForMode.getItem(STORAGE_KEYS.ACTIVE_USER);
     if (savedUser) {
       try {
         return JSON.parse(savedUser);
@@ -253,22 +259,18 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
         // Fallback
       }
     }
-    const savedRole = (localStorage.getItem(STORAGE_KEYS.ROLE) as UserRole) || 'student';
+    const savedRole = (sessionStorageForMode.getItem(STORAGE_KEYS.ROLE) as UserRole) || 'student';
     return USERS[savedRole] || USERS.student;
   });
 
   // Session Authentication State (defaults to false so user sees login/signup page)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.AUTH);
+    if (demoRole) return true;
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.AUTH);
     return saved !== null ? saved === 'true' : false;
   });
 
-  const [activeTab, setActiveTab] = useState<string>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ROLE);
-    if (saved === 'admin') return 'messages';
-    if (saved === 'lecturer') return 'supervisor';
-    return 'labs';
-  });
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [selectedHardwareId, setSelectedHardwareId] = useState<string | null>(null);
 
@@ -286,7 +288,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Persistent States - Guaranteed FCSIT 23 Real Spaces
   const [rooms, setRooms] = useState<LabRoom[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ROOMS);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.ROOMS);
     if (!saved) return INITIAL_ROOMS;
     try {
       const parsed: LabRoom[] = JSON.parse(saved);
@@ -296,7 +298,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
         INITIAL_ROOMS.every((ir) => parsed.some((p) => p.id === ir.id));
 
       if (!hasAllRooms) {
-        localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(INITIAL_ROOMS));
+        sessionStorageForMode.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(INITIAL_ROOMS));
         return INITIAL_ROOMS;
       }
 
@@ -313,12 +315,12 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   });
 
   const [hardware, setHardware] = useState<HardwareItem[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.HARDWARE);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.HARDWARE);
     return saved ? JSON.parse(saved) : INITIAL_HARDWARE;
   });
 
   const [bookings, setBookings] = useState<LabBooking[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.BOOKINGS);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.BOOKINGS);
     if (!saved) return INITIAL_BOOKINGS;
     try {
       const parsed: LabBooking[] = JSON.parse(saved);
@@ -328,7 +330,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
         parsed.every((b) => INITIAL_ROOMS.some((r) => r.id === b.roomId));
 
       if (!hasValidRoomReferences) {
-        localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(INITIAL_BOOKINGS));
+        sessionStorageForMode.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(INITIAL_BOOKINGS));
         return INITIAL_BOOKINGS;
       }
 
@@ -341,7 +343,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   });
 
   const [loans, setLoans] = useState<HardwareLoan[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.LOANS);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.LOANS);
     if (!saved) return INITIAL_LOANS;
     try {
       const parsed: HardwareLoan[] = JSON.parse(saved);
@@ -353,17 +355,17 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   });
 
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.WAITLIST);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.WAITLIST);
     return saved ? JSON.parse(saved) : INITIAL_WAITLIST;
   });
 
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.AUDIT);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.AUDIT);
     return saved ? JSON.parse(saved) : INITIAL_AUDIT_LOGS;
   });
 
   const [notifications, setNotifications] = useState<PulseNotification[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.NOTIFICATIONS);
     if (!saved) return INITIAL_NOTIFICATIONS;
     try {
       return JSON.parse(saved);
@@ -373,7 +375,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   });
 
   const [sentReminders, setSentReminders] = useState<Set<string>>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.SENT_REMINDERS);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.SENT_REMINDERS);
     if (!saved) return new Set();
     try {
       return new Set(JSON.parse(saved));
@@ -383,11 +385,11 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   });
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.SENT_REMINDERS, JSON.stringify(Array.from(sentReminders)));
+    sessionStorageForMode.setItem(STORAGE_KEYS.SENT_REMINDERS, JSON.stringify(Array.from(sentReminders)));
   }, [sentReminders]);
 
   const [reports, setReports] = useState<MaintenanceReport[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.REPORTS);
+    const saved = sessionStorageForMode.getItem(STORAGE_KEYS.REPORTS);
     if (!saved) return INITIAL_MAINTENANCE_REPORTS;
     try {
       const parsed: MaintenanceReport[] = JSON.parse(saved);
@@ -419,11 +421,11 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   useEffect(() => {
     if (!rooms || rooms.length !== INITIAL_ROOMS.length || !rooms.some((r) => r.id === 'lab-mm1')) {
       setRooms(INITIAL_ROOMS);
-      localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(INITIAL_ROOMS));
+      sessionStorageForMode.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(INITIAL_ROOMS));
     }
     if (!bookings || bookings.some((b) => !INITIAL_ROOMS.some((r) => r.id === b.roomId))) {
       setBookings(INITIAL_BOOKINGS);
-      localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(INITIAL_BOOKINGS));
+      sessionStorageForMode.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(INITIAL_BOOKINGS));
     }
   }, []);
 
@@ -602,39 +604,39 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Sync to LocalStorage
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROLE, currentRole);
+    sessionStorageForMode.setItem(STORAGE_KEYS.ROLE, currentRole);
   }, [currentRole]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(rooms));
+    sessionStorageForMode.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(rooms));
   }, [rooms]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.HARDWARE, JSON.stringify(hardware));
+    sessionStorageForMode.setItem(STORAGE_KEYS.HARDWARE, JSON.stringify(hardware));
   }, [hardware]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
+    sessionStorageForMode.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
   }, [bookings]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.LOANS, JSON.stringify(loans));
+    sessionStorageForMode.setItem(STORAGE_KEYS.LOANS, JSON.stringify(loans));
   }, [loans]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.WAITLIST, JSON.stringify(waitlist));
+    sessionStorageForMode.setItem(STORAGE_KEYS.WAITLIST, JSON.stringify(waitlist));
   }, [waitlist]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.AUDIT, JSON.stringify(auditLogs));
+    sessionStorageForMode.setItem(STORAGE_KEYS.AUDIT, JSON.stringify(auditLogs));
   }, [auditLogs]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
+    sessionStorageForMode.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
   }, [notifications]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.REPORTS, JSON.stringify(reports));
+    sessionStorageForMode.setItem(STORAGE_KEYS.REPORTS, JSON.stringify(reports));
   }, [reports]);
 
   // Toast Management
@@ -678,8 +680,8 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
     setCurrentRole(role);
     const user = USERS[role] || USERS.student;
     setCurrentUser(user);
-    localStorage.setItem(STORAGE_KEYS.ROLE, role);
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(user));
+    sessionStorageForMode.setItem(STORAGE_KEYS.ROLE, role);
+    sessionStorageForMode.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(user));
     addToast('Role Switched', `Active Persona: ${user.name} (${role.toUpperCase()})`, 'info');
     
     // Auto switch active tab to match role workflow
@@ -728,17 +730,11 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
     setCurrentUser(matching);
     setCurrentRole(matching.role);
     setIsAuthenticated(true);
-    localStorage.setItem(STORAGE_KEYS.ROLE, matching.role);
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(matching));
-    localStorage.setItem(STORAGE_KEYS.AUTH, 'true');
+    sessionStorageForMode.setItem(STORAGE_KEYS.ROLE, matching.role);
+    sessionStorageForMode.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(matching));
+    sessionStorageForMode.setItem(STORAGE_KEYS.AUTH, 'true');
 
-    if (matching.role === 'lecturer') {
-      setActiveTab('supervisor');
-    } else if (matching.role === 'admin') {
-      setActiveTab('messages');
-    } else {
-      setActiveTab('labs');
-    }
+    setActiveTab('dashboard');
 
     try {
       sounds.playApplePaySuccess();
@@ -800,23 +796,17 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     const updated = { ...usersRecord, [newUserId]: newUser };
     setUsersRecord(updated);
-    localStorage.setItem(STORAGE_KEYS.USERS_LIST, JSON.stringify(updated));
+    sessionStorageForMode.setItem(STORAGE_KEYS.USERS_LIST, JSON.stringify(updated));
     dbUpsertProfile(newUser);
 
     setCurrentUser(newUser);
     setCurrentRole(newUser.role);
     setIsAuthenticated(true);
-    localStorage.setItem(STORAGE_KEYS.ROLE, newUser.role);
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(newUser));
-    localStorage.setItem(STORAGE_KEYS.AUTH, 'true');
+    sessionStorageForMode.setItem(STORAGE_KEYS.ROLE, newUser.role);
+    sessionStorageForMode.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(newUser));
+    sessionStorageForMode.setItem(STORAGE_KEYS.AUTH, 'true');
 
-    if (newUser.role === 'lecturer') {
-      setActiveTab('supervisor');
-    } else if (newUser.role === 'admin') {
-      setActiveTab('messages');
-    } else {
-      setActiveTab('labs');
-    }
+    setActiveTab('dashboard');
 
     try {
       sounds.playApplePaySuccess();
@@ -829,8 +819,12 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Sign Out / Logout
   const logout = () => {
+    if (demoRole) {
+      window.location.assign(window.location.pathname);
+      return;
+    }
     setIsAuthenticated(false);
-    localStorage.setItem(STORAGE_KEYS.AUTH, 'false');
+    sessionStorageForMode.setItem(STORAGE_KEYS.AUTH, 'false');
     addToast('Signed Out', 'You have been safely signed out of LabPulse.', 'info');
     addAuditLog('User Logout', `${currentUser.name} signed out of session.`, 'system');
   };
@@ -847,7 +841,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
       if (excludeBookingId && b.id === excludeBookingId) return false;
       if (b.roomId !== roomId) return false;
       if (b.date !== date) return false;
-      if (b.slot !== slot) return false;
+      if (!isSlotOverlapping(b.slot, slot)) return false;
       // Approved or Active slots block concurrency
       return b.status === 'Approved' || b.status === 'Active';
     });
@@ -882,10 +876,15 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
 
     // Block booking on past dates
-    const today = getTodayDateString();
+    const today = getMalaysiaDate();
     if (data.date < today) {
       addToast('Invalid Date', 'Cannot book space for a past date. Only current and future dates are allowed.', 'warning');
       return { success: false, message: 'Cannot book space for a past date.' };
+    }
+
+    const [start, end] = data.slot.split('-').map(parseTimeToMinutes);
+    if (!(start >= 8 * 60 && end <= 22 * 60 && start < end)) {
+      return { success: false, message: 'Book a slot between 8:00 AM and 10:00 PM Malaysia time.' };
     }
 
     // Block booking if within 2 hours advance notice window (student and staff)
@@ -893,12 +892,12 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
       const earliestTime = getEarliestBookingTimeStr();
       addToast(
         '2-Hour Advance Notice Required',
-        `Space reservations require at least 2 hours advance notice. Earliest available slot today is ${earliestTime}.`,
+        `Space reservations require at least 2 hours advance notice. Earliest booking time is ${earliestTime}.`,
         'warning'
       );
       return {
         success: false,
-        message: `Space reservations require at least 2 hours advance notice. Earliest available slot today is ${earliestTime}.`
+        message: `Space reservations require at least 2 hours advance notice. Earliest booking time is ${earliestTime}.`
       };
     }
 
@@ -952,13 +951,14 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Endorse Booking (Lecturer)
   const endorseBooking = (bookingId: string, note?: string) => {
+    if (!bookings.some((b) => b.id === bookingId && b.status === 'Pending Endorsement')) return;
     let updatedBooking: LabBooking | undefined;
     setBookings((prev) =>
       prev.map((b) => {
         if (b.id === bookingId) {
           updatedBooking = {
             ...b,
-            status: 'Approved',
+            status: 'Pending Approval',
             endorsementNote: note || `Endorsed by ${currentUser.name}`
           };
           return updatedBooking;
@@ -975,7 +975,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
         `Prof. Madya Dr. Amir Rudin endorsed booking ${booking.tokenCode} for ${booking.userName}.`,
         'booking'
       );
-      addToast('Booking Endorsed', `Reservation ${booking.tokenCode} has been approved and pass generated.`, 'success');
+      addToast('Booking Endorsed', `Reservation ${booking.tokenCode} is awaiting officer approval.`, 'success');
     }
   };
 
@@ -1007,59 +1007,25 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Approve Booking (Admin Officer)
   const approveBooking = (bookingId: string, note?: string) => {
-    const deadline = Date.now() + 15 * 60 * 1000; // 15-minute QR scan grace period timer
-    let updatedBooking: LabBooking | undefined;
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === bookingId) {
-          updatedBooking = {
-            ...b,
-            status: 'Approved',
-            adminNote: note,
-            checkInDeadline: deadline
-          };
-          return updatedBooking;
-        }
-        return b;
-      })
-    );
-    if (updatedBooking) dbUpsertBooking(updatedBooking);
     const booking = bookings.find((b) => b.id === bookingId);
-    addAuditLog('Admin Approval', `Lab Officer approved booking ${booking?.tokenCode}. 15-minute QR scan timer initiated.`, 'booking');
-    addToast('Booking Approved', `Pass generated for ${booking?.tokenCode}. 15-min QR scan window started.`, 'success');
-  };
+    if (currentUser.role !== 'admin' || !booking ||
+      (booking.status !== 'Pending Approval' && booking.status !== 'Pending Endorsement')) return;
 
-  // Auto-cancel booking when 15-minute QR scan grace period expires
-  const autoCancelExpiredBooking = (bookingId: string) => {
-    const booking = bookings.find((b) => b.id === bookingId);
-    if (!booking || (booking.status !== 'Approved' && booking.status !== 'Pending Approval')) return;
+    if (checkConflict(booking.roomId, booking.date, booking.slot, booking.id).hasConflict) {
+      addToast('Room Already Reserved', 'An overlapping booking has already been approved for this room.', 'warning');
+      return;
+    }
 
     const updatedBooking: LabBooking = {
       ...booking,
-      status: 'Cancelled',
-      adminNote: 'Auto-cancelled: 15-minute check-in grace period exceeded without QR scan'
+      status: 'Approved',
+      adminNote: note,
+      checkInDeadline: undefined,
     };
-
-    setBookings((prev) =>
-      prev.map((b) =>
-        b.id === bookingId ? updatedBooking : b
-      )
-    );
+    setBookings((prev) => prev.map((b) => b.id === bookingId ? updatedBooking : b));
     dbUpsertBooking(updatedBooking);
-
-    addAuditLog(
-      '15-Min QR Grace Period Expired',
-      `Booking ${booking.tokenCode} for ${booking.userName} auto-cancelled. Slot forfeited and released to waitlist.`,
-      'system'
-    );
-
-    addToast(
-      'Booking Auto-Cancelled',
-      `15-minute QR scan window expired for ${booking.roomName} (${booking.tokenCode}). Booking cancelled and slot released.`,
-      'error'
-    );
-
-    releaseToWaitlist(bookingId);
+    addAuditLog('Admin Approval', `Lab Officer approved booking ${booking?.tokenCode}.`, 'booking');
+    addToast('Booking Approved', `Pass generated for ${booking?.tokenCode}.`, 'success');
   };
 
   // Reject Booking (Admin Officer)
@@ -1102,12 +1068,13 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
       addAuditLog('Booking Cancelled', `Booking ${booking.tokenCode} cancelled by user.`, 'booking');
       addToast('Reservation Cancelled', `Slot for ${booking.roomName} released.`, 'info');
       // Check if there is someone in waitlist
-      releaseToWaitlist(bookingId);
+      if (booking.status === 'Approved' || booking.status === 'Active') releaseToWaitlist(bookingId);
     }
   };
 
   // Check In Physical QR
   const checkInBooking = (tokenCodeOrId: string) => {
+    if (currentUser.role !== 'admin') return { success: false, message: 'An officer must scan the check-in pass.' };
     const cleanToken = tokenCodeOrId.trim().toUpperCase();
     const booking = bookings.find((b) => b.tokenCode.toUpperCase() === cleanToken || b.id === tokenCodeOrId);
     
@@ -1145,6 +1112,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Check Out
   const checkOutBooking = (tokenCodeOrId: string) => {
+    if (currentUser.role !== 'admin') return { success: false, message: 'An officer must scan the checkout pass.' };
     const cleanToken = tokenCodeOrId.trim().toUpperCase();
     const booking = bookings.find((b) => b.tokenCode.toUpperCase() === cleanToken || b.id === tokenCodeOrId);
 
@@ -1152,6 +1120,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
       return { success: false, message: `Reservation not found for code ${cleanToken}.` };
     }
 
+    if (booking.status !== 'Active') return { success: false, message: 'Only active reservations can check out.' };
     const checkOutTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const updated: LabBooking = { ...booking, status: 'Completed', checkOutTime };
 
@@ -1182,12 +1151,12 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
     dbUpsertBooking(updated);
 
     addAuditLog(
-      '15-Min Grace Period Expired',
+      'Booking Marked No-Show',
       `Booking ${booking.tokenCode} for ${booking.userName} marked as No-Show. Slot forfeited.`,
       'system'
     );
 
-    addToast('Slot Forfeited', `15-minute grace period lapsed for ${booking.tokenCode}. Reallocating to waitlist.`, 'warning');
+    addToast('Slot Forfeited', `Officer marked a no-show for ${booking.tokenCode}. Reallocating to waitlist.`, 'warning');
     
     // Automatically trigger reallocation
     releaseToWaitlist(bookingId);
@@ -1199,9 +1168,14 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
     if (!booking) return { success: false, message: 'Booking not found.' };
 
     // Find top waitlist entry for this room and date/slot
-    const candidate = waitlist.find(
-      (w) => w.targetId === booking.roomId && w.date === booking.date && w.status === 'waiting'
-    );
+    if (checkConflict(booking.roomId, booking.date, booking.slot, booking.id).hasConflict) {
+      return { success: false, message: 'This room still has an overlapping reservation.' };
+    }
+    const candidate = waitlist
+      .filter((w) => w.targetType === 'room' && w.targetId === booking.roomId &&
+        normalizeBookingDate(w.date) === booking.date && bookingSlotKey(w.slotOrDetails) === bookingSlotKey(booking.slot) &&
+        w.userId !== booking.userId && w.status === 'waiting')
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))[0];
 
     if (!candidate) {
       return { success: false, message: 'No waitlisted users currently in queue for this slot.' };
@@ -1223,7 +1197,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
       slot: booking.slot,
       purpose: 'Waitlist Instant Reallocation Promotion',
       isFYP: false,
-      status: 'Approved',
+      status: 'Pending Approval',
       createdAt: new Date().toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
       adminNote: `Automatically promoted from Waitlist Position #${candidate.position}`
     };
@@ -1240,13 +1214,13 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     addAuditLog(
       'Waitlist Dynamic Promotion',
-      `Promoted student ${candidate.userName} (${candidate.userMatric}) to ${booking.roomName} (${booking.slot}). Issued Pass ${newTokenCode}.`,
+      `Promoted student ${candidate.userName} (${candidate.userMatric}) to ${booking.roomName} (${booking.slot}). Awaiting officer approval.`,
       'waitlist'
     );
 
     addToast(
       'Waitlist Candidate Promoted!',
-      `${candidate.userName} awarded slot ${booking.slot}. Pass ${newTokenCode} generated.`,
+      `${candidate.userName} moved to officer approval for ${booking.slot}.`,
       'success'
     );
 
@@ -1259,28 +1233,34 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   // Join Waitlist
   const joinWaitlist = (targetType: 'room' | 'hardware', targetId: string, targetName: string, slotOrDetails: string, date: string) => {
-    // Check if user already waiting
-    const existing = waitlist.find(
-      (w) => w.targetId === targetId && w.userId === currentUser.id && w.status === 'waiting'
-    );
+    // Officers/admins manage queues and approvals; they are not borrowers and
+    // must never be able to place themselves on a waitlist.
+    if (currentUser.role === 'admin') {
+      return { success: false, message: 'Officers cannot join a waitlist.' };
+    }
+
+    const queueDate = normalizeBookingDate(date);
+    const queue = waitlist.filter((w) => w.targetType === targetType && w.targetId === targetId &&
+      (targetType === 'hardware' ||
+        (normalizeBookingDate(w.date) === queueDate && bookingSlotKey(w.slotOrDetails) === bookingSlotKey(slotOrDetails))));
+    const existing = queue.find((w) => w.userId === currentUser.id && w.status === 'waiting');
 
     if (existing) {
       return { success: false, message: `You are already in queue (Position #${existing.position}) for this item.` };
     }
 
-    const currentQueueCount = waitlist.filter((w) => w.targetId === targetId && w.status === 'waiting').length;
     const newEntry: WaitlistEntry = {
       id: `wt-${Date.now().toString(36)}`,
       targetType,
       targetId,
       targetName,
       slotOrDetails,
-      date,
+      date: queueDate,
       userId: currentUser.id,
       userName: currentUser.name,
       userMatric: currentUser.matricOrStaffId,
       userEmail: currentUser.email,
-      position: currentQueueCount + 1,
+      position: Math.max(0, ...queue.map((w) => w.position)) + 1,
       status: 'waiting',
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     };
@@ -1367,61 +1347,54 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
     return { success: true, message: 'Loan request submitted for staff approval.', loan: newLoan };
   };
 
-  // Approve Hardware Loan (Officer)
-  const approveLoan = (loanId: string) => {
-    let updatedLoan: HardwareLoan | undefined;
-    setLoans((prev) =>
-      prev.map((l) => {
-        if (l.id === loanId) {
-          updatedLoan = { ...l, status: 'Active / Issued' };
-          return updatedLoan;
-        }
-        return l;
-      })
-    );
-    if (updatedLoan) dbUpsertLoan(updatedLoan);
-
-    const loan = loans.find((l) => l.id === loanId);
-    if (loan) {
-      // Decrement available units
-      let updatedHw: HardwareItem | undefined;
-      setHardware((prev) =>
-        prev.map((h) => {
-          if (h.id === loan.hardwareId) {
-            updatedHw = { ...h, availableUnits: Math.max(0, h.availableUnits - 1) };
-            return updatedHw;
-          }
-          return h;
-        })
-      );
-      if (updatedHw) dbUpsertHardware(updatedHw);
-
-      addAuditLog('Hardware Loan Approved', `Loan ${loan.tokenCode} approved for ${loan.userName}.`, 'hardware');
-      addToast('Loan Approved', `Hardware issued to ${loan.userName}.`, 'success');
+  // Approval reserves stock; the officer records physical pickup separately.
+  const approveLoan = async (loanId: string) => {
+    if (currentUser.role !== 'lecturer' && currentUser.role !== 'admin') return;
+    const loan = loans.find((entry) => entry.id === loanId && entry.status === 'Pending Approval');
+    if (!loan) return;
+    const item = hardware.find((entry) => entry.id === loan.hardwareId);
+    if (!item || item.availableUnits < 1 || item.status === 'Under Maintenance') {
+      addToast('Hardware Unavailable', 'No units can be reserved for this request.', 'warning');
+      return;
     }
+
+    const updated: HardwareLoan = { ...loan, status: 'Approved / Awaiting Pickup' };
+    if (isSupabaseConfigured()) {
+      const error = await dbTransitionLoan(updated, loan.status);
+      if (error) {
+        addToast('Approval Failed', error, 'warning');
+        return;
+      }
+    } else {
+      setHardware((prev) => prev.map((entry) => entry.id === item.id
+        ? { ...entry, availableUnits: entry.availableUnits - 1,
+            status: entry.availableUnits === 1 ? 'On Loan' : entry.status }
+        : entry));
+    }
+    setLoans((prev) => prev.map((entry) => entry.id === loan.id ? updated : entry));
+    addAuditLog('Hardware Loan Approved', `A unit was reserved for loan ${loan.tokenCode}.`, 'hardware');
+    addToast('Loan Approved', 'A unit is reserved and awaiting officer pickup scan.', 'success');
   };
 
-  // Reject Hardware Loan
-  const rejectLoan = (loanId: string, reason?: string) => {
-    let updatedLoan: HardwareLoan | undefined;
-    setLoans((prev) =>
-      prev.map((l) => {
-        if (l.id === loanId) {
-          updatedLoan = { ...l, status: 'Rejected', auditNotes: reason };
-          return updatedLoan;
-        }
-        return l;
-      })
-    );
-    if (updatedLoan) dbUpsertLoan(updatedLoan);
-
-    const loan = loans.find((l) => l.id === loanId);
-    addAuditLog('Hardware Loan Rejected', `Loan ${loan?.tokenCode} rejected: ${reason || 'Incomplete details'}`, 'hardware');
-    addToast('Loan Request Rejected', `Notification dispatched to student.`, 'warning');
+  const rejectLoan = async (loanId: string, reason?: string) => {
+    if (currentUser.role !== 'lecturer' && currentUser.role !== 'admin') return;
+    const loan = loans.find((entry) => entry.id === loanId && entry.status === 'Pending Approval');
+    if (!loan) return;
+    const updated: HardwareLoan = { ...loan, status: 'Rejected', auditNotes: reason };
+    if (isSupabaseConfigured()) {
+      const error = await dbTransitionLoan(updated, loan.status);
+      if (error) {
+        addToast('Rejection Failed', error, 'warning');
+        return;
+      }
+    }
+    setLoans((prev) => prev.map((entry) => entry.id === loan.id ? updated : entry));
+    addAuditLog('Hardware Loan Rejected', `Loan ${loan.tokenCode} rejected: ${reason || 'Incomplete details'}`, 'hardware');
+    addToast('Loan Request Rejected', 'The request was declined.', 'warning');
   };
 
   // Physical Verification & Checklist on Issue
-  const verifyAndIssueLoan = (
+  const verifyAndIssueLoan = async (
     tokenCodeOrId: string,
     checklist: { chassisIntact: boolean; accessoriesIncluded: boolean; powersOnWithoutError: boolean },
     notes?: string
@@ -1431,6 +1404,11 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     if (!loan) return { success: false, message: `Loan not found for token ${cleanToken}.` };
 
+    if (currentUser.role !== 'admin') return { success: false, message: 'An officer must scan the pickup pass.' };
+    if (loan.status !== 'Approved / Awaiting Pickup') {
+      return { success: false, message: 'This loan is not approved for pickup.' };
+    }
+
     if (!checklist.chassisIntact || !checklist.accessoriesIncluded || !checklist.powersOnWithoutError) {
       return {
         success: false,
@@ -1438,46 +1416,22 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
       };
     }
 
-    let updatedLoan: HardwareLoan | undefined;
-    setLoans((prev) =>
-      prev.map((l) => {
-        if (l.id === loan.id) {
-          updatedLoan = {
-            ...l,
-            status: 'Active / Issued',
-            checklist,
-            conditionOut: 'Full pre-issue audit passed: Chassis intact, accessories verified, powers on without error.',
-            auditNotes: notes
-          };
-          return updatedLoan;
-        }
-        return l;
-      })
-    );
-    if (updatedLoan) dbUpsertLoan(updatedLoan);
-
-    // Update Hardware item
-    let updatedHw: HardwareItem | undefined;
-    setHardware((prev) =>
-      prev.map((h) => {
-        if (h.id === loan.hardwareId) {
-          const newAvailable = Math.max(0, h.availableUnits - 1);
-          updatedHw = {
-            ...h,
-            availableUnits: newAvailable,
-            status: newAvailable === 0 ? 'On Loan' : h.status,
-            currentBorrower: {
-              name: loan.userName,
-              matric: loan.userMatric,
-              dueDate: loan.dueDate
-            }
-          };
-          return updatedHw;
-        }
-        return h;
-      })
-    );
-    if (updatedHw) dbUpsertHardware(updatedHw);
+    const updatedLoan: HardwareLoan = {
+      ...loan,
+      status: 'Active / Issued',
+      checklist,
+      conditionOut: 'Pre-issue inspection passed.',
+      auditNotes: notes,
+    };
+    if (isSupabaseConfigured()) {
+      const error = await dbTransitionLoan(updatedLoan, loan.status);
+      if (error) return { success: false, message: error };
+    } else {
+      setHardware((prev) => prev.map((item) => item.id === loan.hardwareId
+        ? { ...item, currentBorrower: { name: loan.userName, matric: loan.userMatric, dueDate: loan.dueDate } }
+        : item));
+    }
+    setLoans((prev) => prev.map((entry) => entry.id === loan.id ? updatedLoan : entry));
 
     addAuditLog(
       'Hardware Checklist Completed & Issued',
@@ -1492,7 +1446,7 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
   };
 
   // Process Hardware Return & Audit Checklist
-  const processReturn = (
+  const processReturn = async (
     tokenCodeOrId: string,
     returnCondition: 'Excellent' | 'Good' | 'Minor Scratches' | 'Needs Service',
     checklist: { chassisIntact: boolean; accessoriesIncluded: boolean; powersOnWithoutError: boolean },
@@ -1503,75 +1457,56 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     if (!loan) return { success: false, message: `Loan record not found for ${cleanToken}.` };
 
-    let updatedLoan: HardwareLoan | undefined;
-    setLoans((prev) =>
-      prev.map((l) => {
-        if (l.id === loan.id) {
-          updatedLoan = {
-            ...l,
-            status: 'Returned',
-            conditionIn: `Return condition: ${returnCondition}. Checklist: ${JSON.stringify(checklist)}`,
-            auditNotes: defectNotes
-          };
-          return updatedLoan;
-        }
-        return l;
-      })
-    );
-    if (updatedLoan) dbUpsertLoan(updatedLoan);
+    if (currentUser.role !== 'admin') return { success: false, message: 'An officer must scan the return pass.' };
+    if (loan.status !== 'Active / Issued' && loan.status !== 'Overdue') {
+      return { success: false, message: 'Only issued equipment can be returned.' };
+    }
+    const updatedLoan: HardwareLoan = {
+      ...loan,
+      status: 'Returned',
+      conditionIn: `Return condition: ${returnCondition}. Checklist: ${JSON.stringify(checklist)}`,
+      auditNotes: defectNotes,
+    };
+    const date = getTodayDateString();
+    const history: LoanHistoryRecord = {
+      id: `hist-${loan.id}`,
+      borrower: loan.userName,
+      matric: loan.userMatric,
+      fromDate: loan.requestDate,
+      toDate: date,
+      returnCondition,
+      notes: defectNotes || 'Clean return',
+    };
+    const defect: DefectRecord | undefined = defectNotes?.trim() ? {
+      id: `def-${loan.id}`,
+      date,
+      issue: defectNotes,
+      reportedBy: `Audit Return (${currentUser.name})`,
+      severity: returnCondition === 'Needs Service' ? 'Moderate' : 'Minor',
+      status: 'Investigating',
+    } : undefined;
 
-    // Update Hardware unit health and history
-    let updatedHw: HardwareItem | undefined;
-    setHardware((prev) =>
-      prev.map((h) => {
-        if (h.id === loan.hardwareId) {
-          const newUnits = Math.min(h.totalUnits, h.availableUnits + 1);
-          let newHealth = h.healthPercentage;
-          if (returnCondition === 'Minor Scratches') newHealth = Math.max(70, h.healthPercentage - 3);
-          if (returnCondition === 'Needs Service') newHealth = Math.max(40, h.healthPercentage - 15);
-
-          const updatedDefects = defectNotes?.trim()
-            ? [
-                {
-                  id: `def-${Date.now()}`,
-                  date: getTodayDateString(),
-                  issue: defectNotes,
-                  reportedBy: `Audit Return (${currentUser.name})`,
-                  severity: (returnCondition === 'Needs Service' ? 'Moderate' : 'Minor') as 'Minor' | 'Moderate' | 'Critical',
-                  status: 'Investigating' as const
-                },
-                ...h.defects
-              ]
-            : h.defects;
-
-          const updatedHistory = [
-            {
-              id: `hist-${Date.now()}`,
-              borrower: loan.userName,
-              matric: loan.userMatric,
-              fromDate: loan.requestDate,
-              toDate: getTodayDateString(),
-              returnCondition,
-              notes: defectNotes || 'Clean return'
-            },
-            ...h.loanHistory
-          ];
-
-          updatedHw = {
-            ...h,
-            availableUnits: newUnits,
-            healthPercentage: newHealth,
-            status: returnCondition === 'Needs Service' ? 'Under Maintenance' : 'Available',
-            currentBorrower: undefined,
-            defects: updatedDefects,
-            loanHistory: updatedHistory
-          };
-          return updatedHw;
-        }
-        return h;
-      })
-    );
-    if (updatedHw) dbUpsertHardware(updatedHw);
+    if (isSupabaseConfigured()) {
+      const error = await dbTransitionLoan(updatedLoan, loan.status, { history, defect });
+      if (error) return { success: false, message: error };
+    } else {
+      setHardware((prev) => prev.map((item) => {
+        if (item.id !== loan.hardwareId) return item;
+        let healthPercentage = item.healthPercentage;
+        if (returnCondition === 'Minor Scratches') healthPercentage = Math.max(70, item.healthPercentage - 3);
+        if (returnCondition === 'Needs Service') healthPercentage = Math.max(40, item.healthPercentage - 15);
+        return {
+          ...item,
+          availableUnits: Math.min(item.totalUnits, item.availableUnits + 1),
+          healthPercentage,
+          status: returnCondition === 'Needs Service' || item.status === 'Under Maintenance' ? 'Under Maintenance' : 'Available',
+          currentBorrower: item.currentBorrower?.matric === loan.userMatric ? undefined : item.currentBorrower,
+          defects: defect ? [defect, ...item.defects] : item.defects,
+          loanHistory: [history, ...item.loanHistory],
+        };
+      }));
+    }
+    setLoans((prev) => prev.map((entry) => entry.id === loan.id ? updatedLoan : entry));
 
     addAuditLog(
       'Hardware Return Audit Completed',
@@ -2195,7 +2130,6 @@ export const LabPulseProvider: React.FC<{ children: ReactNode }> = ({ children }
         approveBooking,
         rejectBooking,
         cancelBooking,
-        autoCancelExpiredBooking,
         checkInBooking,
         checkOutBooking,
         markNoShow,

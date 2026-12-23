@@ -21,18 +21,14 @@ export const TelemetryModule: React.FC = () => {
   const { 
     bookings, 
     loans, 
-    rooms, 
+    navigateToRoomSchedule,
     hardware, 
     setActiveTab 
   } = useLabPulse();
 
   // State
   const [timeScope, setTimeScope] = useState<'TODAY' | 'WEEK' | 'SEMESTER' | 'YEAR'>('SEMESTER');
-  const [queueTab, setQueueTab] = useState<'OVERDUE' | 'GRACE_EXPIRED' | 'PENDING'>('OVERDUE');
-  const [queueSearch, setQueueSearch] = useState('');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [notifiedItems, setNotifiedItems] = useState<Record<string, boolean>>({});
-  const [revokedItems, setRevokedItems] = useState<Record<string, boolean>>({});
   const [hoveredCell, setHoveredCell] = useState<{
     day: string;
     hour: string;
@@ -146,34 +142,31 @@ export const TelemetryModule: React.FC = () => {
   };
 
 
-  const scrollToQueue = (_tab?: "OVERDUE" | "GRACE_EXPIRED" | "PENDING") => {
-    setActiveTab("messages");
-  };
+  const scrollToQueue = () => setActiveTab("messages");
+
+  const daySummary = [
+    { day: 'Mon', avg: 76, peak: '15:00' },
+    { day: 'Tue', avg: 88, peak: '11:00' },
+    { day: 'Wed', avg: 68, peak: '15:00' },
+    { day: 'Thu', avg: 82, peak: '10:00' },
+    { day: 'Fri', avg: 58, peak: '10:00' },
+  ];
+  const recentBookings = [...bookings].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  const toggleDay = (day: string) => setSelectedDay((current) => current === day ? null : day);
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-16 animate-in fade-in duration-200">
-      
+    <div className="telemetry-reference">
+
       {/* HEADER & SCOPE SELECTOR */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 flex-shrink-0 shadow-xs">
-            <BarChart3 className="w-4 h-4" />
-          </div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-              Operational telemetry
-            </h1>
-            <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-              Live sync
-            </span>
-          </div>
-        </div>
+        <div className="telemetry-title"><h1>Analytics</h1><span>Original estimates</span></div>
 
         {/* Interactive Scope Filters */}
         <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200/80 self-start sm:self-auto shadow-xs">
           {(['TODAY', 'WEEK', 'SEMESTER', 'YEAR'] as const).map((s) => (
             <button
               key={s}
+              aria-pressed={timeScope === s}
               onClick={() => setTimeScope(s)}
               className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                 timeScope === s
@@ -191,14 +184,14 @@ export const TelemetryModule: React.FC = () => {
       </div>
 
       {/* SECTION A: 4-COLUMN SUMMARY CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        
+      <div className="telemetry-summary grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+
         {/* Metric 1: Facility Occupancy */}
         <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs hover:border-slate-300 transition-colors flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Facility occupancy</span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Building2 className="w-4 h-4" />
+              <Building2 className="pulse-icon" aria-hidden="true" />
             </div>
           </div>
           <div className="my-3">
@@ -219,7 +212,7 @@ export const TelemetryModule: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Hardware circulation</span>
             <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Cpu className="w-4 h-4" />
+              <Cpu className="pulse-icon" aria-hidden="true" />
             </div>
           </div>
           <div className="my-3">
@@ -236,14 +229,14 @@ export const TelemetryModule: React.FC = () => {
         </div>
 
         {/* Metric 3: Overdue Returns */}
-        <div 
-          onClick={() => scrollToQueue('OVERDUE')}
+        <button type="button"
+          onClick={scrollToQueue}
           className="bg-white rounded-xl p-5 border border-rose-200 shadow-xs hover:border-rose-300 transition-colors flex flex-col justify-between cursor-pointer group"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-rose-800">Overdue returns</span>
             <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4" />
+              <AlertTriangle className="pulse-icon" aria-hidden="true" />
             </div>
           </div>
           <div className="my-3 flex items-baseline justify-between">
@@ -258,17 +251,17 @@ export const TelemetryModule: React.FC = () => {
               Action
             </span>
           </div>
-        </div>
+        </button>
 
         {/* Metric 4: Pending Sign-Off & Repair */}
-        <div 
-          onClick={() => scrollToQueue('PENDING')}
+        <button type="button"
+          onClick={scrollToQueue}
           className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs hover:border-slate-300 transition-colors flex flex-col justify-between cursor-pointer group"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">Pending & repair</span>
             <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
+              <Clock className="pulse-icon" aria-hidden="true" />
             </div>
           </div>
           <div className="my-3 flex items-baseline justify-between">
@@ -283,33 +276,80 @@ export const TelemetryModule: React.FC = () => {
               Sign-off needed
             </span>
           </div>
-        </div>
+        </button>
 
       </div>
 
-      {/* SECTION B: MATRIX & DEMAND (2-COLUMN BENTO) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* 1. Peak Utilization Heatmap Matrix (7 cols) */}
-        <div className="lg:col-span-7 bg-white rounded-xl p-6 border border-slate-200 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-semibold text-slate-900">
-                Occupancy matrix (08:00 – 19:00)
-              </h3>
+      <div className="telemetry-overview">
+        <section className="dashboard-panel">
+          <h2>Booking overview</h2>
+          <div className="telemetry-chart-summary">
+            <div><span>In session</span><strong>{activeSessions}</strong></div>
+            <div><span>Pending review</span><strong>{pendingCount}</strong></div>
+          </div>
+          <ul className="telemetry-bars" aria-label="Average occupancy by weekday">
+            {daySummary.map(({ day, avg }) => (
+              <li key={day}>
+                <button type="button" aria-label={`${day}: ${avg}% average occupancy`}
+                  aria-pressed={selectedDay === day}
+                  onClick={() => toggleDay(day)}>
+                  <strong>{avg}%</strong>
+                  <span className="telemetry-bar-track" aria-hidden="true">
+                    <span style={{ height: avg + '%' }} />
+                  </span>
+                  <span>{day}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="dashboard-panel telemetry-capacity">
+          <h2>Facility capacity</h2>
+          <RadialGauge value={occupancyPct} size={174} strokeWidth={18} color="#793cf4" trackColor="#f0ecfa" />
+          <p>{activeSessions} in session · {totalLabs} labs</p>
+        </section>
+      </div>
 
-              {/* Shading Legend (Clean Blue-Tinted Density Scale) */}
-              <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500">
+      <section className="dashboard-panel">
+        <h2>Recent bookings</h2>
+        {recentBookings.length ? (
+          <div className="analytics-table-scroll">
+            <table className="analytics-table">
+              <thead><tr><th scope="col">Booked by</th><th scope="col">Booking ID</th><th scope="col">Space</th><th scope="col">Date</th><th scope="col">Status</th></tr></thead>
+              <tbody>{recentBookings.map((booking) => (
+                <tr key={booking.id}>
+                  <td>{booking.userName}</td>
+                  <td>{booking.tokenCode}</td>
+                  <td><button type="button" onClick={() => navigateToRoomSchedule(booking.roomId)}>{booking.roomName}</button></td>
+                  <td>{booking.date}</td>
+                  <td><span className="dashboard-status">{booking.status}</span></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p>No bookings yet.</p>}
+      </section>
+
+      {/* SECTION B: MATRIX & DEMAND (2-COLUMN BENTO) */}
+      <div className="telemetry-detail-grid telemetry-detail-grid--occupancy">
+
+        {/* 1. Peak Utilization Heatmap Matrix (7 cols) */}
+        <section className="dashboard-panel telemetry-detail">
+          <div>
+            <div className="telemetry-detail-heading">
+              <h2>Occupancy matrix <span>08:00–19:00</span></h2>
+
+              <div className="telemetry-legend">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded bg-slate-100 border border-slate-200" />
+                  <span className="telemetry-swatch telemetry-load--low" />
                   <span>0–30%</span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded bg-blue-100 border border-blue-200" />
+                  <span className="telemetry-swatch telemetry-load--mid" />
                   <span>31–70%</span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded bg-blue-900" />
+                  <span className="telemetry-swatch telemetry-load--high" />
                   <span>71–100%</span>
                 </span>
               </div>
@@ -317,14 +357,14 @@ export const TelemetryModule: React.FC = () => {
 
             {/* Matrix Table */}
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-center select-none min-w-[480px]">
+              <table className="telemetry-matrix" aria-label="Hourly occupancy by weekday">
                 <thead>
                   <tr>
-                    <th className="p-2 text-xs font-medium text-slate-500 text-left w-20">
+                    <th scope="col">
                       Day
                     </th>
                     {HOURS.map((h) => (
-                      <th key={h} className="p-1 text-[10px] font-bold text-slate-400 font-mono">
+                      <th key={h} scope="col">
                         {h.slice(0, 2)}
                       </th>
                     ))}
@@ -332,38 +372,34 @@ export const TelemetryModule: React.FC = () => {
                 </thead>
                 <tbody>
                   {DAYS.map((day) => {
-                    const isSelected = selectedDay === day;
+                    const shortDay = day.slice(0, 3);
+                    const isSelected = selectedDay === shortDay;
 
                     return (
-                      <tr 
-                        key={day} 
-                        onClick={() => setSelectedDay(isSelected ? null : day)}
-                        className={`border-t border-slate-100 transition-colors cursor-pointer ${
-                          isSelected ? 'bg-blue-50/50' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <td className="py-2 pr-2 text-left font-bold text-xs text-slate-800">
-                          {day.slice(0, 3)}
-                        </td>
+                      <tr key={day} data-selected={isSelected}>
+                        <th scope="row">
+                          <button type="button" aria-pressed={isSelected} onClick={() => toggleDay(shortDay)}>
+                            {shortDay}
+                          </button>
+                        </th>
                         {heatmapData[day].map((cell) => {
-                          const isLow = cell.loadPct <= 30;
-                          const isModerate = cell.loadPct > 30 && cell.loadPct <= 70;
+                          const band = cell.loadPct <= 30 ? 'low' : cell.loadPct <= 70 ? 'mid' : 'high';
+                          const inspectCell = () => setHoveredCell({ day, hour: cell.hour, pct: cell.loadPct, activeCount: cell.activeCount });
 
                           return (
-                            <td key={cell.hour} className="p-1 sm:p-1.5">
-                              <div
-                                onMouseEnter={() => setHoveredCell({ day, hour: cell.hour, pct: cell.loadPct, activeCount: cell.activeCount })}
+                            <td key={cell.hour}>
+                              <button
+                                type="button"
+                                aria-label={`${day} ${cell.hour}: ${cell.loadPct}% load (${cell.activeCount}/25 labs)`}
+                                onMouseEnter={inspectCell}
                                 onMouseLeave={() => setHoveredCell(null)}
-                                className={`h-8 sm:h-9 rounded-md transition-colors duration-150 cursor-pointer flex items-center justify-center font-mono text-[10px] sm:text-[11px] font-bold ${
-                                  isLow
-                                    ? 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                                    : isModerate
-                                    ? 'bg-blue-100 text-blue-950 border border-blue-200/60 hover:bg-blue-200'
-                                    : 'bg-blue-900 text-white hover:bg-blue-800 shadow-xs'
-                                }`}
+                                onFocus={inspectCell}
+                                onBlur={() => setHoveredCell(null)}
+                                onClick={() => toggleDay(shortDay)}
+                                className={`telemetry-cell telemetry-load--${band}`}
                               >
                                 {cell.loadPct}%
-                              </div>
+                              </button>
                             </td>
                           );
                         })}
@@ -375,117 +411,103 @@ export const TelemetryModule: React.FC = () => {
             </div>
 
             {/* Daily Average Strip */}
-            <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-5 gap-2">
-              {[
-                { day: 'Mon', avg: '76%', peak: '15:00' },
-                { day: 'Tue', avg: '88%', peak: '11:00' },
-                { day: 'Wed', avg: '68%', peak: '15:00' },
-                { day: 'Thu', avg: '82%', peak: '10:00' },
-                { day: 'Fri', avg: '58%', peak: '10:00' }
-              ].map((d) => (
-                <div
+            <div className="telemetry-days">
+              {daySummary.map((d) => (
+                <button
                   key={d.day}
-                  onClick={() => setSelectedDay(selectedDay === d.day ? null : d.day)}
-                  className={`p-2 rounded-lg border text-center transition-colors cursor-pointer ${
-                    selectedDay === d.day
-                      ? 'bg-blue-50 border-blue-300 shadow-xs'
-                      : 'bg-slate-50/70 border-slate-200/60 hover:bg-slate-100'
-                  }`}
+                  type="button"
+                  onClick={() => toggleDay(d.day)}
+                  aria-pressed={selectedDay === d.day}
                 >
-                  <div className="text-xs font-medium text-slate-500">{d.day}</div>
-                  <div className="text-xs font-semibold font-mono tabular-nums text-slate-900 mt-0.5">{d.avg}</div>
-                  <div className="text-xs text-slate-400 font-mono mt-0.5 truncate">Peak {d.peak}</div>
-                </div>
+                  <span>{d.day}</span>
+                  <strong>{d.avg}%</strong>
+                  <small>Peak {d.peak}</small>
+                </button>
               ))}
             </div>
           </div>
 
           {/* Interactive Inspection Bar */}
-          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+          <div className="telemetry-detail-footer">
             {hoveredCell ? (
               <span className="font-medium text-slate-900">
-                {hoveredCell.day} {hoveredCell.hour} — <strong className="text-blue-700 font-semibold">{hoveredCell.pct}% load</strong> ({hoveredCell.activeCount}/25 labs)
+                {hoveredCell.day} {hoveredCell.hour} — <strong>{hoveredCell.pct}% load</strong> ({hoveredCell.activeCount}/25 labs)
               </span>
             ) : selectedDay ? (
               <span className="font-medium text-slate-800">
-                Selected day: <strong className="text-blue-900 font-semibold">{selectedDay}</strong> concurrency matrix
+                Selected day: <strong>{selectedDay}</strong>
               </span>
             ) : (
-              <span className="text-slate-400 font-normal">
-                Hover cells or select day to inspect concurrency
-              </span>
+              <span>Hourly occupancy</span>
             )}
-            <span className="font-mono text-xs font-medium text-blue-900 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-md tabular-nums">
+            <span className="telemetry-pill telemetry-pill--purple">
               Peak: Tue 11:00 (96%)
             </span>
           </div>
-        </div>
+        </section>
 
         {/* 2. Laboratory Demand Ranking (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-xl p-6 border border-slate-200 shadow-xs flex flex-col justify-between space-y-4">
+        <section className="dashboard-panel telemetry-detail">
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-semibold text-slate-900">
-                Laboratory demand ranking
-              </h3>
-              <span className="font-mono text-xs font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
-                Top 4
-              </span>
+            <div className="telemetry-detail-heading">
+              <h2>Laboratory demand ranking</h2>
+              <span className="telemetry-pill">Top 4</span>
             </div>
 
             {/* Laboratory Demand Radial Gauges */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="telemetry-metric-grid">
               {[
                 { 
                   name: 'Micro Lab [MM1]', 
                   pct: 88, 
                   status: '88% peak', 
                   sub: '47 PCs • Block A',
-                  gaugeColor: '#1E88E5',
-                  badgeClass: 'bg-blue-50 text-blue-700 border-blue-200' 
+                  gaugeColor: '#793cf4',
+                  badgeClass: 'telemetry-pill--purple'
                 },
                 { 
                   name: 'CCNA Lab', 
                   pct: 74, 
                   status: '74% load', 
                   sub: '41 PCs • Block B',
-                  gaugeColor: '#002B7F',
-                  badgeClass: 'bg-slate-100 text-slate-800 border-slate-200' 
+                  gaugeColor: '#f3953e',
+                  badgeClass: 'telemetry-pill--orange'
                 },
                 { 
                   name: 'Robotic Teaching Lab', 
                   pct: 65, 
                   status: '65% active', 
                   sub: '25 Pax • Block B',
-                  gaugeColor: '#334155',
-                  badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' 
+                  gaugeColor: '#9b68fa',
+                  badgeClass: 'telemetry-pill--purple'
                 },
                 { 
                   name: 'Lecture Room 2 [BK2]', 
                   pct: 48, 
                   status: '48% moderate', 
                   sub: '36 Pax • Block B',
-                  gaugeColor: '#64748B',
-                  badgeClass: 'bg-slate-100 text-slate-600 border-slate-200' 
+                  gaugeColor: '#f7ae68',
+                  badgeClass: 'telemetry-pill--orange'
                 }
               ].map((lab) => (
                 <div 
                   key={lab.name} 
-                  className="p-2.5 bg-slate-50/70 hover:bg-white border border-slate-100 hover:border-slate-200 rounded-lg flex flex-col items-center text-center transition-colors group"
+                  className="telemetry-metric"
                 >
                   <RadialGauge
                     value={lab.pct}
                     size={68}
                     strokeWidth={8}
                     color={lab.gaugeColor}
+                    trackColor="#eeeaf4"
                   />
-                  <div className="mt-1.5 text-xs font-medium text-slate-900 leading-snug line-clamp-1 group-hover:text-blue-900 transition-colors">
+                  <div className="telemetry-metric-label">
                     {lab.name}
                   </div>
-                  <div className="text-xs text-slate-400 font-mono mt-0.5">
+                  <div className="telemetry-secondary">
                     {lab.sub}
                   </div>
-                  <span className={`mt-1.5 text-xs font-mono font-medium px-2 py-0.5 rounded-md border tabular-nums ${lab.badgeClass}`}>
+                  <span className={`telemetry-pill ${lab.badgeClass}`}>
                     {lab.status}
                   </span>
                 </div>
@@ -493,54 +515,28 @@ export const TelemetryModule: React.FC = () => {
             </div>
           </div>
 
-          {/* Grace-Period Drop Rate Card */}
-          <div 
-            onClick={() => scrollToQueue('GRACE_EXPIRED')}
-            className="bg-amber-50/60 p-4 rounded-lg border border-amber-200 flex items-center justify-between cursor-pointer hover:bg-amber-50 transition-colors group"
-          >
-            <div>
-              <div className="text-xs font-medium text-amber-800">
-                Grace-period drop rate
-              </div>
-              <div className="text-xl font-semibold text-amber-950 font-mono tabular-nums mt-0.5">
-                14% no-show forfeitures
-              </div>
-            </div>
-            <div className="flex items-center gap-1 text-xs font-medium text-amber-900 bg-white px-2.5 py-1 rounded-md border border-amber-200 shadow-xs">
-              <span>Inspect</span>
-              <ChevronRight className="w-3.5 h-3.5 text-amber-600" />
-            </div>
-          </div>
-
           {/* Purpose Split Badge Row */}
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-medium text-slate-500 font-mono">
+          <div className="telemetry-detail-footer">
             <span>Coursework: 55%</span>
-            <span>•</span>
             <span>FYP: 35%</span>
-            <span>•</span>
             <span>Events: 10%</span>
           </div>
-        </div>
+        </section>
 
       </div>
 
       {/* SECTION C: HARDWARE TURNOVER & DEFECT AUDIT (2-COLUMN BENTO) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
+      <div className="telemetry-detail-grid telemetry-detail-grid--inventory">
+
         {/* 1. Hardware Inventory Turnover (6 cols) */}
-        <div className="lg:col-span-6 bg-white rounded-xl p-6 border border-slate-200 shadow-xs flex flex-col justify-between space-y-4">
+        <section className="dashboard-panel telemetry-detail">
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-semibold text-slate-900">
-                Hardware inventory turnover
-              </h3>
-              <span className="font-mono text-xs font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
-                3.4 days avg
-              </span>
+            <div className="telemetry-detail-heading">
+              <h2>Hardware inventory turnover</h2>
+              <span className="telemetry-pill">3.4 days avg</span>
             </div>
 
-            {/* Turnover Radial Gauge Items */}
-            <div className="space-y-2.5">
+            <ul className="telemetry-detail-list">
               {[
                 { 
                   name: 'NVIDIA Jetson Orin Nano (8GB)', 
@@ -548,8 +544,7 @@ export const TelemetryModule: React.FC = () => {
                   total: 12, 
                   pct: 100, 
                   tag: '100% critical', 
-                  tagColor: 'bg-rose-50 text-rose-700 border-rose-200', 
-                  gaugeColor: '#E11D48' 
+                  tagColor: 'telemetry-pill--orange'
                 },
                 { 
                   name: 'Raspberry Pi 4 Model B Kits', 
@@ -557,8 +552,7 @@ export const TelemetryModule: React.FC = () => {
                   total: 25, 
                   pct: 72, 
                   tag: '72% active', 
-                  tagColor: 'bg-blue-50 text-blue-700 border-blue-200', 
-                  gaugeColor: '#1E88E5' 
+                  tagColor: 'telemetry-pill--purple'
                 },
                 { 
                   name: 'Rigol Digital Oscilloscopes', 
@@ -566,8 +560,7 @@ export const TelemetryModule: React.FC = () => {
                   total: 15, 
                   pct: 53, 
                   tag: '53% in use', 
-                  tagColor: 'bg-slate-100 text-slate-700 border-slate-200', 
-                  gaugeColor: '#334155' 
+                  tagColor: 'telemetry-pill--purple'
                 },
                 { 
                   name: 'Arduino Mega 2560 Pro Kits', 
@@ -575,93 +568,83 @@ export const TelemetryModule: React.FC = () => {
                   total: 20, 
                   pct: 40, 
                   tag: '40% in use', 
-                  tagColor: 'bg-slate-100 text-slate-700 border-slate-200', 
-                  gaugeColor: '#64748B' 
+                  tagColor: 'telemetry-pill--purple'
                 }
               ].map((item) => (
-                <div 
-                  key={item.name} 
-                  className="flex items-center gap-3.5 p-2.5 bg-slate-50/70 hover:bg-white rounded-lg border border-slate-100 hover:border-slate-200 transition-colors"
-                >
-                  <RadialGauge
-                    value={item.pct}
-                    size={52}
-                    strokeWidth={6.5}
-                    color={item.gaugeColor}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 truncate">
+                <li key={item.name} className="telemetry-inventory-row">
+                  <div>
+                    <div className="telemetry-metric-label">
                       {item.name}
                     </div>
-                    <div className="text-xs text-slate-400 mt-0.5 font-mono tabular-nums">
+                    <div className="telemetry-secondary">
                       {item.active} / {item.total} units in circulation
                     </div>
                   </div>
-                  <span className={`text-xs font-mono font-medium px-2 py-0.5 rounded-md border flex-shrink-0 tabular-nums ${item.tagColor}`}>
+                  <span className={`telemetry-pill ${item.tagColor}`}>
                     {item.tag}
                   </span>
-                </div>
+                  <div className="telemetry-inventory-track" aria-hidden="true">
+                    <span data-critical={item.pct === 100} style={{ width: item.pct + '%' }} />
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <div className="telemetry-detail-footer">
             <span>Circulation pool</span>
-            <span className="font-semibold text-slate-900 font-mono tabular-nums">46 units active</span>
+            <strong>46 units active</strong>
           </div>
-        </div>
+        </section>
 
         {/* 2. Condition Breakdown & QA Desk (6 cols) */}
-        <div className="lg:col-span-6 bg-white rounded-xl p-6 border border-slate-200 shadow-xs flex flex-col justify-between space-y-4">
+        <section className="dashboard-panel telemetry-detail">
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xs font-semibold text-slate-900">
-                Defect audit breakdown
-              </h3>
-              <span className="font-mono text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
-                3 flagged assets
-              </span>
+            <div className="telemetry-detail-heading">
+              <h2>Defect audit breakdown</h2>
+              <span className="telemetry-pill telemetry-pill--orange">3 flagged assets</span>
             </div>
 
             {/* Defect Categories with Radial Gauges */}
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="telemetry-metric-grid telemetry-metric-grid--defects">
               {[
                 { 
                   label: 'Missing cables & adapters', 
                   pct: 52, 
-                  color: '#E11D48',
+                  color: '#793cf4',
                   badge: '52% loss',
-                  badgeClass: 'bg-rose-50 text-rose-700 border-rose-200'
+                  badgeClass: 'telemetry-pill--purple'
                 },
                 { 
                   label: 'Chassis & port damage', 
                   pct: 31, 
-                  color: '#D97706',
+                  color: '#f3953e',
                   badge: '31% wear',
-                  badgeClass: 'bg-amber-50 text-amber-700 border-amber-200'
+                  badgeClass: 'telemetry-pill--orange'
                 },
                 { 
                   label: 'Power & boot failures', 
                   pct: 17, 
-                  color: '#475569',
+                  color: '#a687dc',
                   badge: '17% fault',
-                  badgeClass: 'bg-slate-100 text-slate-700 border-slate-200'
+                  badgeClass: 'telemetry-pill--purple'
                 }
               ].map((def) => (
                 <div 
                   key={def.label} 
-                  className="p-3 bg-slate-50/70 hover:bg-white rounded-lg border border-slate-100 hover:border-slate-200 flex flex-col items-center text-center transition-colors"
+                  className="telemetry-metric"
                 >
                   <RadialGauge
                     value={def.pct}
                     size={62}
                     strokeWidth={7.5}
                     color={def.color}
+                    trackColor="#eeeaf4"
                   />
-                  <span className="mt-2 text-xs font-medium text-slate-800 leading-tight line-clamp-2 h-7 flex items-center justify-center">
+                  <span className="telemetry-metric-label">
                     {def.label}
                   </span>
-                  <span className={`mt-2 text-xs font-mono font-medium px-1.5 py-0.5 rounded-md border tabular-nums ${def.badgeClass}`}>
+                  <span className={`telemetry-pill ${def.badgeClass}`}>
                     {def.badge}
                   </span>
                 </div>
@@ -669,11 +652,8 @@ export const TelemetryModule: React.FC = () => {
             </div>
 
             {/* Active Defect Asset Records */}
-            <div className="mt-3.5 space-y-2">
-              <div className="text-xs font-medium text-slate-500 flex items-center justify-between">
-                <span>Active QA quarantine records</span>
-                <span className="font-mono text-rose-600 font-semibold">3 flagged</span>
-              </div>
+            <div className="telemetry-records">
+              <h3>Active QA quarantine records</h3>
               {[
                 {
                   id: 'hw-jetson-orin-01',
@@ -681,7 +661,7 @@ export const TelemetryModule: React.FC = () => {
                   name: 'NVIDIA Jetson Orin Nano',
                   issue: 'Missing 19V DC power barrel adapter & HDMI cable',
                   status: 'Investigating',
-                  statusClass: 'bg-rose-50 text-rose-700 border-rose-200'
+                  statusClass: 'telemetry-pill--purple'
                 },
                 {
                   id: 'hw-esp32-node-06',
@@ -689,7 +669,7 @@ export const TelemetryModule: React.FC = () => {
                   name: 'ESP32 IoT Sensor Node',
                   issue: 'OLED display flickering; pin header solder loose',
                   status: 'Pending parts',
-                  statusClass: 'bg-amber-50 text-amber-700 border-amber-200'
+                  statusClass: 'telemetry-pill--orange'
                 },
                 {
                   id: 'hw-rigol-osc-03',
@@ -697,50 +677,40 @@ export const TelemetryModule: React.FC = () => {
                   name: 'Rigol Digital Oscilloscope',
                   issue: 'Ch 2 BNC ground alligator lead broken clip',
                   status: 'In repair',
-                  statusClass: 'bg-slate-100 text-slate-700 border-slate-200'
+                  statusClass: ''
                 }
               ].map((flag) => (
-                <div
+                <button
                   key={flag.id}
+                  type="button"
                   onClick={() => setActiveTab('hardware')}
-                  className="p-2 bg-slate-50/80 hover:bg-slate-100/90 rounded-lg border border-slate-100 flex items-center justify-between gap-2.5 transition-colors cursor-pointer group"
+                  className="telemetry-record"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-xs font-semibold text-slate-900 group-hover:text-blue-900">
-                        {flag.tag}
-                      </span>
-                      <span className="text-slate-300 text-xs">•</span>
-                      <span className="text-xs font-medium text-slate-800 truncate">
-                        {flag.name}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-500 truncate mt-0.5">
-                      {flag.issue}
-                    </div>
-                  </div>
-                  <span className={`text-xs font-mono font-medium px-2 py-0.5 rounded-md border flex-shrink-0 ${flag.statusClass}`}>
+                  <span>
+                    <strong className="telemetry-metric-label">{flag.name}</strong>
+                    <span className="telemetry-secondary">{flag.tag} · {flag.issue}</span>
+                  </span>
+                  <span className={`telemetry-pill ${flag.statusClass}`}>
                     {flag.status}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </div>
 
           {/* Action Trigger */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-medium">
-              Maintenance desk
-            </span>
+          <div className="telemetry-detail-footer">
+            <span>Maintenance desk</span>
             <button
+              type="button"
               onClick={() => setActiveTab('hardware')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-xs transition-colors cursor-pointer"
+              className="telemetry-pill telemetry-pill--purple telemetry-passports"
             >
               <span>Inspect passports</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronRight aria-hidden="true" className="pulse-icon w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
+        </section>
 
       </div>
 

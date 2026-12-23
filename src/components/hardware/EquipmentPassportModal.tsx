@@ -52,11 +52,11 @@ export const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
             <h2 className="text-base font-bold text-slate-900">{item.name}</h2>
             <p className="text-xs text-slate-500 mt-0.5">{item.model}</p>
           </div>
-          <button
+          <button data-text-control
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            Close
           </button>
         </div>
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLabPulse } from '../../context/LabPulseContext';
 import { LabRoom, TimeSlotString } from '../../types';
-import { isSlotWithin2Hours, getEarliestBookingTimeStr } from '../../utils/timeUtils';
+import { getMalaysiaDate, isSlotWithin2Hours, getEarliestBookingTimeStr } from '../../utils/timeUtils';
 import { 
   X, 
   Calendar, 
@@ -27,6 +27,8 @@ const TIME_SLOTS: TimeSlotString[] = [
   '12:00 - 14:00',
   '14:00 - 16:00',
   '16:00 - 18:00',
+  '18:00 - 20:00',
+  '20:00 - 22:00',
 ];
 
 export const BookingModal: React.FC<BookingModalProps> = ({
@@ -46,7 +48,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
   const isUnderRepair = room.status === 'Under Repair' || reports.some(r => r.type === 'SPACE' && r.targetId === room.id && r.status === 'IN REPAIR');
 
-  const [date, setDate] = useState<string>(initialDate || new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(initialDate || getMalaysiaDate());
   const [slot, setSlot] = useState<TimeSlotString>(initialSlot || '10:00 - 12:00');
   const [purpose, setPurpose] = useState<string>('');
   const [courseCode, setCourseCode] = useState<string>('WIF3001 Final Year Project');
@@ -95,13 +97,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   };
 
   const handleJoinWaitlist = () => {
-    joinWaitlist('room', room.id, room.name, `${date} (${slot})`, date);
-    onClose();
+    if (currentUser.role === 'admin' || !conflict.conflictingBooking) return;
+    const reserved = conflict.conflictingBooking;
+    if (joinWaitlist('room', room.id, room.name, reserved.slot, reserved.date).success) onClose();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[92vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" aria-label="Book a space" className="pulse-dialog bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[92vh] overflow-y-auto">
         
         {/* Header with Room Hero snippet */}
         <div className="relative p-5 pb-4 border-b border-slate-200 bg-slate-50 rounded-t-xl">
@@ -113,14 +116,14 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 </span>
                 <span className="text-xs text-slate-500 font-normal">{room.floor}, {room.block}</span>
               </div>
-              <h3 className="text-base font-semibold text-slate-900 mt-1">{room.name}</h3>
-              <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">{room.description}</p>
+              <h3 className="text-base font-semibold text-slate-900 mt-1">Book a space</h3>
+              <strong className="pulse-dialog-resource">{room.name}</strong>
             </div>
-            <button
+            <button data-text-control
               onClick={onClose}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              Close
             </button>
           </div>
 
@@ -164,42 +167,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               <input
                 type="date"
                 value={date}
-                min={new Date().toISOString().split('T')[0]}
+                min={getMalaysiaDate()}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full text-xs font-medium px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-600"
                 required
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-blue-600" />
-                Time block (2-hour slot)
-              </label>
-              <select
-                value={slot}
-                onChange={(e) => setSlot(e.target.value as TimeSlotString)}
-                className="w-full text-xs font-medium px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-600"
-              >
-                {TIME_SLOTS.map((s) => {
-                  const slotTooSoon = isSlotWithin2Hours(date, s);
-                  return (
-                    <option key={s} value={s} disabled={slotTooSoon}>
-                      {s} {slotTooSoon ? '• (Unavailable - < 2h notice)' : ''}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
+
           </div>
 
           {/* Quick Slot Selector Pills */}
           <div>
             <div className="text-xs font-medium text-slate-600 mb-1.5 flex items-center justify-between">
-              <span>Quick time slot picker:</span>
+              <span>Time slot</span>
               <span className="text-xs text-slate-400 font-mono">Requires 2h advance notice</span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+            <div className="booking-slot-picker" role="group" aria-label="Time slot">
               {TIME_SLOTS.map((s) => {
                 const isSelected = slot === s;
                 const slotTooSoon = isSlotWithin2Hours(date, s);
@@ -209,10 +193,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     key={s}
                     type="button"
                     disabled={slotTooSoon}
+                    aria-pressed={isSelected}
                     onClick={() => !slotTooSoon && setSlot(s)}
                     className={`px-2 py-1.5 rounded-lg text-xs font-medium border text-center transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        ? 'bg-[#c6f435] text-slate-950 border-transparent'
                         : slotTooSoon
                         ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
                         : slotConflict.hasConflict
@@ -220,7 +205,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <div className="font-semibold font-mono">{s.split(' - ')[0]}</div>
+                    <div className="font-semibold font-mono">{s}</div>
                     <div className="text-xs opacity-75 font-mono">
                       {slotTooSoon ? '< 2h' : slotConflict.hasConflict ? 'Occupied' : 'Free'}
                     </div>
@@ -237,7 +222,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               <div>
                 <div className="font-semibold">2-hour advance notice required</div>
                 <p className="text-xs text-amber-800 mt-0.5">
-                  Spaces must be booked at least 2 hours in advance. Earliest slot today starts at <strong>{getEarliestBookingTimeStr()}</strong>. Please choose a slot starting at or after this time, or select a future date.
+                  Spaces must be booked at least 2 hours in advance. Earliest booking time is <strong>{getEarliestBookingTimeStr()}</strong>. Please choose a slot starting at or after this time, or select a future date.
                 </p>
               </div>
             </div>
@@ -256,7 +241,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     {conflict.conflictingBooking?.userMatric}). Purpose: &ldquo;
                     {conflict.conflictingBooking?.purpose}&rdquo;
                   </p>
-                  <div className="mt-2 flex items-center gap-2">
+                  {currentUser.role !== 'admin' && <div className="mt-2 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleJoinWaitlist}
@@ -267,7 +252,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     <span className="text-xs text-rose-600">
                       Promoted automatically if occupant forfeits.
                     </span>
-                  </div>
+                  </div>}
                 </div>
               </div>
             </div>
@@ -369,7 +354,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
               Cancel
             </button>
             
-            {conflict.hasConflict ? (
+            {conflict.hasConflict && currentUser.role !== 'admin' ? (
               <button
                 type="button"
                 onClick={handleJoinWaitlist}
@@ -390,7 +375,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 type="button"
                 disabled
                 className="px-4 py-2 rounded-lg text-xs font-medium bg-slate-200 text-slate-500 cursor-not-allowed flex items-center gap-1.5"
-                title={`Advance notice required. Earliest slot today starts at ${getEarliestBookingTimeStr()}.`}
+                title={`Advance notice required. Earliest booking time is ${getEarliestBookingTimeStr()}.`}
               >
                 Requires 2h advance notice
               </button>

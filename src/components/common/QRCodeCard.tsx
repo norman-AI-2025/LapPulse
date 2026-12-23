@@ -55,11 +55,14 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
     status === 'Returned';
 
   // Can display secondary checkout/return QR pass
-  const canShowSecondaryPass = status === 'Active' || status === 'Active / Issued';
+  const canShowPrimaryPass = status === 'Approved' || status === 'Approved / Awaiting Pickup';
+  const canShowSecondaryPass = status === 'Active' || status === 'Active / Issued' || status === 'Overdue';
+  const displaySecondaryQr = canShowSecondaryPass && (type === 'space' || showSecondaryQr);
+  const secondaryCode = `${tokenCode}-OUT`;
 
   useEffect(() => {
     // Primary QR code for initial check-in / borrow
-    if (!hasBeenScanned && canvasRef.current) {
+    if (canShowPrimaryPass && canvasRef.current) {
       QRCode.toCanvas(canvasRef.current, tokenCode, {
         width: compact ? 130 : 170,
         margin: 1,
@@ -72,12 +75,12 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
         console.error('Failed to generate QR Code:', err);
       });
     }
-  }, [tokenCode, hasBeenScanned, compact]);
+  }, [tokenCode, canShowPrimaryPass, compact]);
 
   useEffect(() => {
     // Secondary QR code for checkout / return
-    if (showSecondaryQr && secondaryCanvasRef.current) {
-      QRCode.toCanvas(secondaryCanvasRef.current, tokenCode, {
+    if (displaySecondaryQr && secondaryCanvasRef.current) {
+      QRCode.toCanvas(secondaryCanvasRef.current, secondaryCode, {
         width: compact ? 130 : 160,
         margin: 1,
         color: {
@@ -89,16 +92,16 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
         console.error('Failed to generate Secondary QR Code:', err);
       });
     }
-  }, [tokenCode, showSecondaryQr, compact]);
+  }, [secondaryCode, displaySecondaryQr, compact]);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(tokenCode);
+    navigator.clipboard.writeText(displaySecondaryQr ? secondaryCode : tokenCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
 
   const handleDownload = () => {
-    const activeCanvas = showSecondaryQr ? secondaryCanvasRef.current : canvasRef.current;
+    const activeCanvas = displaySecondaryQr ? secondaryCanvasRef.current : canvasRef.current;
     if (!activeCanvas) return;
     const url = activeCanvas.toDataURL('image/png');
     const a = document.createElement('a');
@@ -147,7 +150,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
           Replace the initial QR code with details, and provide button with small QR logo to show checkout/return QR code!
         */}
         {hasBeenScanned ? (
-          showSecondaryQr ? (
+          displaySecondaryQr ? (
             /* SECONDARY QR CODE (CHECKOUT / RETURN PASS) */
             <div className="w-full my-1 p-3.5 rounded-lg bg-slate-950 text-white text-center space-y-2 animate-in fade-in duration-150">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
@@ -156,7 +159,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
                   <span>{type === 'space' ? 'Checkout pass' : 'Return pass'}</span>
                 </span>
                 <span className="font-mono text-xs font-semibold tabular-nums px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                  {tokenCode}
+                  {secondaryCode}
                 </span>
               </div>
 
@@ -170,6 +173,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
                   : 'Present to lab officer to get scanned for return inspection'}
               </p>
 
+              {type !== 'space' && (
               <button
                 type="button"
                 onClick={() => setShowSecondaryQr(false)}
@@ -178,6 +182,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
                 <FileText className="w-3.5 h-3.5 text-slate-400" />
                 <span>View check-in details</span>
               </button>
+              )}
             </div>
           ) : (
             /* VERIFIED DETAILS CARD WITH BUTTON (SMALL QR LOGO) TO SHOW CHECKOUT/RETURN PASS */
@@ -227,7 +232,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
               )}
             </div>
           )
-        ) : (
+        ) : canShowPrimaryPass ? (
           /* NOT YET SCANNED: Display Initial Vector QR Pass */
           <div className="p-2 bg-white rounded-lg border border-slate-100 shadow-inner inline-block my-1">
             <canvas ref={canvasRef} className="rounded-md block" />
@@ -235,7 +240,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
               {type === 'space' ? 'Present to get scanned at turnstile' : 'Present to get scanned to collect hardware'}
             </div>
           </div>
-        )}
+        ) : null}
 
         {/* Title & Subtitle */}
         <h4 className="mt-2.5 font-semibold text-slate-900 text-xs leading-tight line-clamp-1">{title}</h4>
@@ -252,7 +257,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
         </div>
 
         {/* Action icons */}
-        <div className="w-full mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+        {(canShowPrimaryPass || displaySecondaryQr) && <div className="w-full mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
           <button
             onClick={handleCopy}
             className="text-slate-500 hover:text-slate-900 flex items-center gap-1 font-medium transition-colors cursor-pointer"
@@ -261,7 +266,6 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
             <span>{copied ? 'Copied' : 'Copy code'}</span>
           </button>
           
-          {(!hasBeenScanned || showSecondaryQr) && (
             <button
               onClick={handleDownload}
               className="text-slate-500 hover:text-slate-900 flex items-center gap-1 font-medium transition-colors cursor-pointer"
@@ -269,8 +273,7 @@ export const QRCodeCard: React.FC<QRCodeCardProps> = ({
               <Download className="w-3.5 h-3.5" />
               <span>Save</span>
             </button>
-          )}
-        </div>
+        </div>}
       </div>
     </div>
   );

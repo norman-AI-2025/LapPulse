@@ -130,7 +130,8 @@ export const MessagesModule: React.FC = () => {
     // 1. POP UP QR PASS FOR HARDWARE
     if (notif.type === 'hardware') {
       const userLoan = loans.find(
-        (l) => l.userId === currentUser.id && (l.status === 'Active / Issued' || l.status === 'Pending Approval')
+        (l) => l.userId === currentUser.id &&
+          ['Approved / Awaiting Pickup', 'Active / Issued', 'Pending Approval'].includes(l.status)
       ) || loans.find((l) => l.userId === currentUser.id) || loans[0];
 
       const qrToken = userLoan?.tokenCode || 'LP-3829';
@@ -341,11 +342,11 @@ export const MessagesModule: React.FC = () => {
             className="w-full bg-slate-50 hover:bg-slate-100/70 focus:bg-white text-slate-800 text-xs rounded-xl pl-8 pr-7 py-1.5 border border-slate-200/80 focus:outline-none focus:border-blue-500 transition-colors"
           />
           {searchQuery && (
-            <button
+            <button data-text-control
               onClick={() => setSearchQuery('')}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
             >
-              <X className="w-3 h-3" />
+              Clear
             </button>
           )}
         </div>
@@ -479,7 +480,7 @@ export const MessagesModule: React.FC = () => {
                     </button>
 
                     {/* Read Toggle */}
-                    <button
+                    <button data-text-control
                       onClick={(e) => {
                         e.stopPropagation();
                         markNotificationAsRead(notif.id);
@@ -487,11 +488,11 @@ export const MessagesModule: React.FC = () => {
                       className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                       title={isUnread ? 'Mark as read' : 'Read'}
                     >
-                      {isUnread ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 opacity-50" />}
+                      {isUnread ? 'Mark read' : 'Read'}
                     </button>
 
                     {/* Dismiss */}
-                    <button
+                    <button data-text-control
                       onClick={(e) => {
                         e.stopPropagation();
                         dismissNotification(notif.id);
@@ -500,7 +501,7 @@ export const MessagesModule: React.FC = () => {
                       className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                       title="Dismiss notification"
                     >
-                      <X className="w-4 h-4" />
+                      Dismiss
                     </button>
 
                     {/* Expand Chevron */}
@@ -524,12 +525,12 @@ export const MessagesModule: React.FC = () => {
                           <span className="text-xs font-medium text-slate-500">Item / venue</span>
                           <div className="font-semibold text-slate-800 truncate max-w-[160px] font-mono">{notif.identifier}</div>
                         </div>
-                        <button
+                        <button data-text-control
                           onClick={(e) => handleCopyIdentifier(e, notif.identifier)}
                           className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                           title="Copy ID"
                         >
-                          {copiedId === notif.identifier ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedId === notif.identifier ? 'Copied' : 'Copy ID'}
                         </button>
                       </div>
 
@@ -625,12 +626,12 @@ export const MessagesModule: React.FC = () => {
               </div>
 
               {/* Close Button */}
-              <button
+              <button data-text-control
                 onClick={() => setPreviewPass(null)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                 title="Close (Esc)"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 
@@ -654,16 +655,12 @@ export const MessagesModule: React.FC = () => {
                   <span className="font-mono text-base font-semibold tabular-nums text-slate-900 tracking-wider">
                     {previewPass.token}
                   </span>
-                  <button
+                  <button data-text-control
                     onClick={() => handleCopyToken(previewPass.token)}
                     className="p-1 rounded-md text-slate-400 hover:text-slate-800 hover:bg-slate-200/60 transition-colors cursor-pointer"
                     title="Copy token code"
                   >
-                    {copiedToken ? (
-                      <Check className="w-4 h-4 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-4 h-4" />
-                    )}
+                    {copiedToken ? 'Copied' : 'Copy code'}
                   </button>
                 </div>
 

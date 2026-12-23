@@ -29,15 +29,16 @@ export const SupervisorModule: React.FC = () => {
 
   // Pending items
   const pendingSpaceBookings = bookings.filter(
-    (b) => b.status === 'Pending Endorsement' || b.status === 'Pending Approval'
+    (b) => b.status === 'Pending Endorsement'
   );
   const pendingHardwareLoans = loans.filter(
     (l) => l.status === 'Pending Approval'
   );
 
   // History items
+  const awaitingOfficer = bookings.filter((b) => b.status === 'Pending Approval');
   const approvedSpaces = bookings.filter((b) => b.status === 'Approved');
-  const approvedLoans = loans.filter((l) => l.status === 'Active / Issued');
+  const approvedLoans = loans.filter((l) => ['Approved / Awaiting Pickup', 'Active / Issued'].includes(l.status));
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-12 animate-in fade-in duration-200">
@@ -113,14 +114,22 @@ export const SupervisorModule: React.FC = () => {
             <span>Pending space reservation requests awaiting endorsement</span>
             <span className="font-mono tabular-nums font-medium text-slate-700">{pendingSpaceBookings.length} pending</span>
           </div>
+          {awaitingOfficer.length > 0 && (
+            <details className="rounded-xl border border-slate-200 bg-white p-4">
+              <summary className="cursor-pointer text-sm font-semibold">Awaiting officer approval ({awaitingOfficer.length})</summary>
+              <ul className="mt-3 space-y-2 text-sm">
+                {awaitingOfficer.map((booking) => (
+                  <li key={booking.id}>{booking.tokenCode} · {booking.roomName} · {booking.date} · {booking.slot}</li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           {pendingSpaceBookings.length === 0 ? (
             <div className="bg-white rounded-xl p-10 text-center border border-slate-200 shadow-xs">
               <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-2" />
               <h3 className="text-sm font-bold text-slate-900">All space bookings endorsed</h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                No laboratory reservations pending approval. New student or staff space reservations will appear here.
-              </p>
+
             </div>
           ) : (
             <div className="space-y-3">
@@ -213,9 +222,7 @@ export const SupervisorModule: React.FC = () => {
             <div className="bg-white rounded-xl p-10 text-center border border-slate-200 shadow-xs">
               <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-2" />
               <h3 className="text-sm font-bold text-slate-900">All hardware loans processed</h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                No hardware checkout requests pending approval. New equipment applications will appear here.
-              </p>
+
             </div>
           ) : (
             <div className="space-y-3">
@@ -274,7 +281,7 @@ export const SupervisorModule: React.FC = () => {
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs mt-6">
               <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between text-xs font-bold text-slate-900">
                 <span>Approved hardware loans ledger</span>
-                <span className="font-mono tabular-nums text-slate-500">{approvedLoans.length} issued</span>
+                <span className="font-mono tabular-nums text-slate-500">{approvedLoans.length} approved</span>
               </div>
               <div className="divide-y divide-slate-100 text-xs">
                 {approvedLoans.map((l) => (
@@ -284,7 +291,7 @@ export const SupervisorModule: React.FC = () => {
                       <span className="text-slate-500 ml-2">{l.hardwareName} • Due {l.dueDate}</span>
                     </div>
                     <span className="font-mono text-xs tabular-nums font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md self-start sm:self-auto">
-                      Issued
+                      {l.status}
                     </span>
                   </div>
                 ))}

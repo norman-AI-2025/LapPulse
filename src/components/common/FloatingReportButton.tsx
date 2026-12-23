@@ -75,13 +75,13 @@ export const FloatingReportButton: React.FC = () => {
               </div>
 
               {/* Close Button */}
-              <button
+              <button data-text-control
                 type="button"
                 onClick={() => setAccountModalOpen(false)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
                 aria-label="Close Account Details"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 
@@ -144,7 +144,7 @@ export const FloatingReportButton: React.FC = () => {
         
         {/* Profile / Account Button (Top of the Stack) */}
         <div className="relative group">
-          <button
+          <button data-text-control
             type="button"
             onClick={() => setAccountModalOpen(true)}
             className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border shadow-sm hover:border-slate-400 transition-colors duration-150 flex items-center justify-center cursor-pointer ${
@@ -155,11 +155,7 @@ export const FloatingReportButton: React.FC = () => {
             aria-label="Account Profile & Settings"
             title={`Account: ${currentUser.name}`}
           >
-            <img
-              src={currentUser.avatar}
-              alt={currentUser.name}
-              className="w-full h-full object-cover"
-            />
+            Account
           </button>
 
           {/* Hover Tooltip */}
@@ -170,14 +166,14 @@ export const FloatingReportButton: React.FC = () => {
 
         {/* Sign Out Button (Middle of the Stack) */}
         <div className="relative group">
-          <button
+          <button data-text-control
             type="button"
             onClick={logout}
             className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-600 border border-slate-200 shadow-sm transition-colors duration-150 flex items-center justify-center cursor-pointer group"
             aria-label="Sign Out of LabPulse"
             title="Sign Out"
           >
-            <LogOut className="w-4 h-4 text-slate-600 group-hover:text-rose-600 transition-colors duration-150" />
+            Sign out
           </button>
 
           {/* Hover Tooltip */}
@@ -189,14 +185,14 @@ export const FloatingReportButton: React.FC = () => {
         {/* Report Defect Button (Bottom of the Stack - Student & Staff Only, Removed for Officer) */}
         {currentRole !== 'admin' && (
           <div className="relative group">
-            <button
+            <button data-text-control
               type="button"
               onClick={() => openReportModal('SPACE')}
               className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900 hover:bg-slate-800 text-white shadow-md transition-colors duration-150 flex items-center justify-center cursor-pointer border border-slate-800"
               aria-label="Report Defect or Room Repair"
               title="Report Defect / Room Repair"
             >
-              <Wrench className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-slate-100" />
+              Report defect
             </button>
 
             {/* Hover Tooltip */}

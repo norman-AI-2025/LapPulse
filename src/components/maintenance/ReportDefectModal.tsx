@@ -240,29 +240,21 @@ export const ReportDefectModal: React.FC = () => {
       />
 
       {/* Modal Container */}
-      <div className="relative w-full max-w-xl bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
+      <div role="dialog" aria-modal="true" aria-label="Report defect" className="pulse-dialog relative w-full max-w-xl bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
         
         {/* Header */}
         <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-white sticky top-0 z-10">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-800">
-                FCSIT Operations
-              </span>
-              <span className="text-xs text-slate-500 font-mono">
-                Reporter: {currentUser.name} ({currentUser.matricOrStaffId})
-              </span>
-            </div>
             <h2 className="text-base font-semibold text-slate-900 tracking-tight mt-1">
-              File defect & maintenance ticket
+              Report defect
             </h2>
           </div>
 
-          <button
+          <button data-text-control
             onClick={closeReportModal}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            Close
           </button>
         </div>
 

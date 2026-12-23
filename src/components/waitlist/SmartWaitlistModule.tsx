@@ -54,7 +54,7 @@ export const SmartWaitlistModule: React.FC = () => {
           <div className="bg-white rounded-xl p-8 text-center border border-slate-200 shadow-xs">
             <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-70" />
             <h3 className="text-xs font-bold text-slate-800">No waitlist active</h3>
-            <p className="text-xs text-slate-400 mt-0.5">All laboratory slots and hardware units are available or fulfilled.</p>
+
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -89,12 +89,12 @@ export const SmartWaitlistModule: React.FC = () => {
                     </div>
 
                     {isMe && (
-                      <button
+                      <button data-text-control
                         onClick={() => leaveWaitlist(entry.id)}
                         className="text-xs text-rose-600 hover:text-rose-800 p-1 cursor-pointer transition-colors duration-150"
                         title="Leave waitlist"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        Leave queue
                       </button>
                     )}
                   </div>

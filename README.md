@@ -70,6 +70,7 @@ If you are deploying or connecting to a live Supabase backend:
 3. Open the [`supabase_schema.sql`](./supabase_schema.sql) file located in the project root.
 4. Copy and paste the entire script into the Supabase SQL editor and run it.
 5. This automatically provisions the required tables, Row-Level Security (RLS) policies, indexes, and initial FCSIT lab/hardware seeds.
+6. Run [supabase_loan_workflow.sql](./supabase_loan_workflow.sql) to install atomic hardware approval, pickup, and return. On an existing project, run only this workflow script; do not rerun the seed script.
 
 ---
 

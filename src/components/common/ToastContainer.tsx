@@ -40,12 +40,12 @@ export const ToastContainer: React.FC = () => {
                 <p className="text-xs text-slate-600 mt-0.5 leading-relaxed break-words">{toast.message}</p>
               </div>
 
-              <button
+              <button data-text-control
                 onClick={() => removeToast(toast.id)}
                 className="text-slate-400 hover:text-slate-600 p-1 -mr-1 -mt-1 rounded-md transition-colors cursor-pointer"
                 aria-label="Close notification"
               >
-                <X className="w-3.5 h-3.5" />
+                Close
               </button>
             </div>
           </div>

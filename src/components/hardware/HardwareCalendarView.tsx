@@ -100,7 +100,8 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
 
   // Find all active/pending loans for this hardware item
   const itemLoans = loans.filter(
-    (l) => l.hardwareId === currentHardware.id && (l.status === 'Active / Issued' || l.status === 'Pending Approval' || l.status === 'Overdue')
+    (l) => l.hardwareId === currentHardware.id &&
+      ['Approved / Awaiting Pickup', 'Active / Issued', 'Pending Approval', 'Overdue'].includes(l.status)
   );
 
   // Find queue/waitlist for this hardware item
@@ -467,7 +468,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         
         {/* LEFT COLUMN: INTERACTIVE BORROWING CALENDAR (7 cols) */}
-        <div className="lg:col-span-7 bg-white rounded-xl p-5 border border-slate-200 shadow-xs space-y-4">
+        <div className="lg:col-span-7 booking-panel hardware-booking-calendar space-y-4">
           
           {/* Calendar Header with Month Navigation */}
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -475,16 +476,16 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
               <h2 className="text-sm font-semibold text-slate-900">
                 {monthNames[currentMonth]} {currentYear}
               </h2>
-              <span className="text-xs text-slate-400">Borrowing schedule</span>
+
             </div>
 
             <div className="flex items-center gap-1">
-              <button
+              <button data-text-control
                 onClick={handlePrevMonth}
                 className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
                 title="Previous month"
               >
-                <ChevronLeft className="w-4 h-4" />
+                Previous
               </button>
               <button
                 onClick={handleResetToday}
@@ -492,12 +493,12 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
               >
                 Today
               </button>
-              <button
+              <button data-text-control
                 onClick={handleNextMonth}
                 className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
                 title="Next month"
               >
-                <ChevronRight className="w-4 h-4" />
+                Next
               </button>
             </div>
           </div>
@@ -517,7 +518,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
             </div>
 
             {/* Calendar Cells */}
-            <div className="grid grid-cols-7 gap-1 mt-1 text-xs">
+            <div className="grid grid-cols-7 gap-1 mt-1 text-xs" onMouseLeave={() => setHoverDate(null)}>
               {calendarCells.map((cell) => {
                 const loanInfo = getCellLoanInfo(cell.dateStr);
                 const userRange = getUserSelectionInfo(cell.dateStr);
@@ -528,9 +529,9 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
 
                 // 1. User Selection Range
                 if (userRange === 'start' || userRange === 'end' || userRange === 'single') {
-                  cellBg = 'bg-[#002B7F] text-white font-medium shadow-xs';
+                  cellBg = 'bg-[#c6f435] text-slate-950 font-semibold';
                   indicator = (
-                    <span className="text-xs block leading-tight text-amber-300 font-medium">
+                    <span className="text-xs block leading-tight text-slate-900 font-medium">
                       {userRange === 'start' ? 'Borrow' : userRange === 'end' ? 'Return' : 'Selected'}
                     </span>
                   );
@@ -553,16 +554,16 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                       ? 'bg-amber-400 text-slate-950 font-medium border-2 border-amber-500 shadow-xs' 
                       : 'bg-[#002B7F] text-white font-medium border-2 border-blue-400 shadow-xs';
                   } else if (isPending) {
-                    cellBg = 'bg-[#FFEB3B] text-slate-950 font-medium border border-yellow-400';
+                    cellBg = 'bg-[#fff0c7] text-slate-950 font-medium border border-yellow-400';
                   } else {
                     if (loanInfo.type === 'start') {
-                      cellBg = 'bg-[#00B4D8] text-white font-medium rounded-l-lg';
+                      cellBg = 'bg-[#2456f5] text-white font-medium rounded-l-lg';
                     } else if (loanInfo.type === 'end') {
-                      cellBg = 'bg-[#0077B6] text-white font-medium rounded-r-lg';
+                      cellBg = 'bg-[#193fc5] text-white font-medium rounded-r-lg';
                     } else if (loanInfo.type === 'between') {
-                      cellBg = 'bg-[#00B4D8]/90 text-white font-normal';
+                      cellBg = 'bg-[#2456f5]/90 text-white font-normal';
                     } else if (loanInfo.type === 'single') {
-                      cellBg = 'bg-[#00B4D8] text-white font-medium rounded-lg';
+                      cellBg = 'bg-[#2456f5] text-white font-medium rounded-lg';
                     } else {
                       cellBg = 'bg-slate-100 text-slate-500';
                     }
@@ -572,28 +573,25 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                   const phaseTag = loanInfo.type === 'start' ? 'Start' : loanInfo.type === 'end' ? 'Due' : loanInfo.type === 'single' ? '1 Day' : 'Reserved';
 
                   indicator = (
-                    <div className="space-y-0.5 mt-1 text-left">
-                      <div className="flex items-center justify-between gap-0.5">
+                    <span className="block space-y-0.5 mt-1 text-left">
+                      <span className="flex items-center justify-between gap-0.5">
                         <span className={`text-[10px] font-mono font-medium px-1 py-0.2 rounded leading-tight ${
                           isMyLoan ? 'bg-amber-300 text-slate-950' : isPending ? 'bg-slate-900 text-white' : 'bg-white/25 text-white'
                         }`}>
                           {statusTag}
                         </span>
-                        <span className="text-[10px] font-mono opacity-80">
+                        <span className="hidden xl:inline text-[10px] font-mono opacity-80">
                           {phaseTag}
                         </span>
-                      </div>
+                      </span>
                       {loan && (
                         <>
-                          <div className="font-medium truncate text-xs leading-tight mt-0.5">
+                          <span className="block font-medium truncate text-xs leading-tight mt-0.5">
                             {loan.userName}
-                          </div>
-                          <div className="text-xs opacity-90 truncate italic leading-tight">
-                            "{loan.purpose || 'Hardware loan'}"
-                          </div>
+                          </span>
                         </>
                       )}
-                    </div>
+                    </span>
                   );
                 }
 
@@ -609,9 +607,13 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                 }
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={cell.dateStr}
-                    onClick={() => !isPast && handleDateClick(cell.dateStr)}
+                    disabled={isPast || isOfficer || isUnderRepair}
+                    aria-label={`${cell.dateStr}${loanInfo ? ', reserved' : ''}`}
+                    aria-pressed={userRange === 'start' || userRange === 'end' || userRange === 'single' || userRange === 'between'}
+                    onClick={() => handleDateClick(cell.dateStr)}
                     onMouseEnter={() => !isPast && !returnDate && borrowDate && setHoverDate(cell.dateStr)}
                     className={`min-h-[70px] sm:min-h-[78px] p-1.5 rounded-lg border border-slate-100 transition-colors ${
                       isPast && !loanInfo ? 'cursor-not-allowed' : 'cursor-pointer'
@@ -624,19 +626,19 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                         : `Click to select ${cell.dateStr}`
                     }
                   >
-                    <div className="flex items-center justify-between">
-                      <span className={`text-xs font-medium font-mono ${cell.isToday && userRange !== 'start' ? 'px-1.5 py-0.2 rounded-md bg-emerald-500 text-white font-semibold' : ''}`}>
+                    <span className="flex items-center justify-between">
+                      <span className={`text-xs font-medium font-mono ${cell.isToday && userRange !== 'start' ? 'px-1.5 py-0.2 rounded-md bg-[#c6f435] text-slate-950 font-semibold' : ''}`}>
                         {cell.dayNumber}
                       </span>
                       {cell.isToday && (
                         <span className="text-[10px] font-mono font-medium text-emerald-600">Today</span>
                       )}
-                    </div>
+                    </span>
 
-                    <div className="text-xs">
+                    <span className="text-xs">
                       {indicator}
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -648,7 +650,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
               <span className="text-xs font-medium text-slate-500">Legend:</span>
               
               <div className="flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-[#00B4D8] inline-block" />
+                <span className="w-3.5 h-3.5 rounded bg-[#2456f5] inline-block" />
                 <span className="text-xs">Borrowed (start)</span>
               </div>
 
@@ -658,13 +660,13 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded-md bg-[#0077B6] inline-block" />
+                <span className="w-3.5 h-3.5 rounded-md bg-[#193fc5] inline-block" />
                 <span className="text-[11px]">Return Due (End)</span>
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded-md bg-[#002B7F] inline-block" />
-                <span className="text-[11px] font-bold text-blue-900">Your Selection</span>
+                <span className="w-3.5 h-3.5 rounded-md bg-[#c6f435] inline-block" />
+                <span className="text-[11px] font-bold text-blue-900">Your selection</span>
               </div>
             </div>
 
@@ -766,7 +768,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                     <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
                       <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-80" />
                       <p className="text-xs font-semibold text-slate-700">All Loan Requests Processed</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">No pending loan requests in queue for this equipment.</p>
+
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -840,7 +842,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                     <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
                       <Clock className="w-8 h-8 text-slate-400 mx-auto mb-2 opacity-60" />
                       <p className="text-xs font-semibold text-slate-700">Zero Previous Loan Cycles</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">Completed loans and audit checklists will be logged here.</p>
+
                     </div>
                   ) : (
                     <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
@@ -999,7 +1001,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                     <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
                       <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-70" />
                       <p className="text-xs font-semibold text-slate-700">Hardware Passport Clean</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">No reported defects or open maintenance tickets.</p>
+
                     </div>
                   ) : (
                     <div className="space-y-2.5 max-h-[500px] overflow-y-auto pr-1">
@@ -1126,11 +1128,8 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                 <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs space-y-3.5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-medium text-blue-700">
-                        Loan application
-                      </span>
                       <h3 className="text-sm font-semibold text-slate-900 mt-0.5">
-                        Choose borrow & return dates
+                        Book hardware
                       </h3>
                     </div>
 
@@ -1269,12 +1268,12 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                           </div>
 
                           {isMe && (
-                            <button
+                            <button data-text-control
                               onClick={() => leaveWaitlist(q.id)}
                               className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
                               title="Leave queue"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              Leave queue
                             </button>
                           )}
                         </div>
@@ -1324,7 +1323,7 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
       {/* DEFECT REPORT MODAL (OFFICER / USER FLOW) */}
       {isDefectModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+          <div className="pulse-dialog bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
             <div className="p-5 border-b border-slate-100 flex items-start justify-between">
               <div>
                 <span className="text-xs font-medium text-rose-600">
@@ -1333,12 +1332,12 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                 <h3 className="text-sm font-semibold text-slate-900 mt-0.5">{currentHardware.name}</h3>
                 <p className="text-xs text-slate-500 font-mono">{currentHardware.tag} • SN: {currentHardware.serialNumber}</p>
               </div>
-              <button
+              <button data-text-control
                 type="button"
                 onClick={() => setIsDefectModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 
@@ -1407,12 +1406,12 @@ export const HardwareCalendarView: React.FC<HardwareCalendarViewProps> = ({
                 <h3 className="text-sm font-semibold text-slate-900 mt-0.5">{currentHardware.name}</h3>
                 <p className="text-xs text-slate-500 font-mono">Tag: {currentHardware.tag}</p>
               </div>
-              <button
+              <button data-text-control
                 type="button"
                 onClick={() => setInspectLoan(null)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 

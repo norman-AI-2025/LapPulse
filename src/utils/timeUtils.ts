@@ -24,6 +24,33 @@ export const parseTimeToMinutes = (tStr: string): number => {
   }
 };
 
+const malaysiaDateTime = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Kuala_Lumpur',
+  dateStyle: 'short',
+  timeStyle: 'short',
+});
+
+export const getMalaysiaDate = () => malaysiaDateTime.format(new Date()).split(' ')[0];
+
+export const normalizeBookingDate = (date: string): string => {
+  const legacy = /^(\d{1,2}) ([A-Za-z]{3}), (\d{4})$/.exec(date);
+  if (!legacy) return date;
+  const [, day, month, year] = legacy;
+  const monthIndex = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(month);
+  return monthIndex < 0 ? date : `${year}-${String(monthIndex + 1).padStart(2, '0')}-${day.padStart(2, '0')}`;
+};
+
+export const bookingSlotKey = (slot: string): string => {
+  const range = slot.match(/\(([^()]*)\)$/)?.[1] ?? slot;
+  return range.split('-').map(parseTimeToMinutes).join('-');
+};
+
+export const isSlotOverlapping = (first: string, second: string): boolean => {
+  const [startA, endA] = first.split('-').map(parseTimeToMinutes);
+  const [startB, endB] = second.split('-').map(parseTimeToMinutes);
+  return startA < endB && endA > startB;
+};
+
 /**
  * Checks if a booking date and slot start time is within 2 hours from current system time.
  * Users must book at least 2 hours in advance from the current time.
@@ -33,18 +60,14 @@ export const parseTimeToMinutes = (tStr: string): number => {
  * If date is in future: false (allowed).
  */
 export const isSlotWithin2Hours = (dateStr: string, slotStr: string): boolean => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const todayStr = `${year}-${month}-${day}`;
+  const [todayStr, time] = malaysiaDateTime.format(new Date()).split(' ');
 
   if (dateStr < todayStr) return true; // Past date
   if (dateStr > todayStr) return false; // Future date is >= 2 hours away
 
   // Date is today
   const slotStartMinutes = parseTimeToMinutes(slotStr.split('-')[0]);
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const currentMinutes = parseTimeToMinutes(time);
   const minNoticeMinutes = currentMinutes + 120; // 2 hours in advance
 
   return slotStartMinutes < minNoticeMinutes;
@@ -55,9 +78,10 @@ export const isSlotWithin2Hours = (dateStr: string, slotStr: string): boolean =>
  * e.g. "5:00 PM" if currently 3:00 PM.
  */
 export const getEarliestBookingTimeStr = (): string => {
-  const now = new Date();
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  const earliestMin = currentMinutes + 120;
+  const time = malaysiaDateTime.format(new Date()).split(' ')[1];
+  const currentMinutes = parseTimeToMinutes(time);
+  const earliestMin = Math.max(8 * 60, currentMinutes + 120);
+  if (earliestMin > 21 * 60 + 30) return '8:00 AM tomorrow';
   const hours = Math.floor(earliestMin / 60);
   const mins = earliestMin % 60;
   const ampm = hours >= 12 && hours < 24 ? 'PM' : 'AM';

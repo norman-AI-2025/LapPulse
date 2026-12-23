@@ -25,8 +25,6 @@ export const OfficerOperationsHub: React.FC = () => {
     rooms,
     loans,
     hardware,
-    autoCancelExpiredBooking,
-    releaseToWaitlist,
     approveBooking,
     approveLoan,
     addToast,
@@ -39,15 +37,14 @@ export const OfficerOperationsHub: React.FC = () => {
   // Active view segment: 'ALL' | 'ATTENTION' | 'SPACES' | 'HARDWARE'
   const [activeSegment, setActiveSegment] = useState<'ALL' | 'ATTENTION' | 'SPACES' | 'HARDWARE'>('ALL');
 
-  // Attention Queue Tab: 'OVERDUE' | 'GRACE_EXPIRED' | 'PENDING'
-  const [queueTab, setQueueTab] = useState<'OVERDUE' | 'GRACE_EXPIRED' | 'PENDING'>('OVERDUE');
+  // Attention Queue Tab: 'OVERDUE' | 'PENDING'
+  const [queueTab, setQueueTab] = useState<'OVERDUE' | 'PENDING'>('OVERDUE');
 
   // Search filter
   const [searchQuery, setSearchQuery] = useState('');
 
   // Local action state
   const [notifiedItems, setNotifiedItems] = useState<Record<string, boolean>>({});
-  const [revokedItems, setRevokedItems] = useState<Record<string, boolean>>({});
 
   // 1. DATA: RESERVED SPACES
   const activeSpaceBookings = useMemo(() => {
@@ -59,7 +56,7 @@ export const OfficerOperationsHub: React.FC = () => {
   // 2. DATA: BOOKED & ISSUED HARDWARE
   const activeHardwareLoans = useMemo(() => {
     return loans.filter(
-      (l) => l.status === 'Active / Issued' || l.status === 'Overdue' || l.status === 'Pending Approval'
+      (l) => ['Approved / Awaiting Pickup', 'Active / Issued', 'Overdue', 'Pending Approval'].includes(l.status)
     );
   }, [loans]);
 
@@ -81,29 +78,6 @@ export const OfficerOperationsHub: React.FC = () => {
         raw: l
       }));
   }, [loans, todayStr]);
-
-  // Grace Period Expired Slots (Pending check-in beyond 15-minute grace window)
-  const graceExpiredSlots = useMemo(() => {
-    const now = Date.now();
-    return bookings
-      .filter((b) => {
-        if (b.status === 'Approved' && b.checkInDeadline && b.checkInDeadline < now && !b.checkInTime) {
-          return true;
-        }
-        return false;
-      })
-      .map((b) => ({
-        id: b.tokenCode,
-        bookingId: b.id,
-        name: b.roomName,
-        code: b.roomCode,
-        borrower: b.userName,
-        matric: b.userMatric,
-        slot: `${b.date} • ${b.slot}`,
-        violation: '15-Min Check-In Timer Lapsed',
-        raw: b
-      }));
-  }, [bookings]);
 
   // Pending Approvals
   const pendingApprovals = useMemo(() => {
@@ -138,7 +112,7 @@ export const OfficerOperationsHub: React.FC = () => {
     return [...pendingB, ...pendingL];
   }, [bookings, loans]);
 
-  const totalAttentionCount = overdueHardwareItems.length + graceExpiredSlots.length + pendingApprovals.length;
+  const totalAttentionCount = overdueHardwareItems.length + pendingApprovals.length;
 
   // Filtered lists by search
   const filteredOverdue = overdueHardwareItems.filter((item) => {
@@ -147,18 +121,6 @@ export const OfficerOperationsHub: React.FC = () => {
     return (
       item.name.toLowerCase().includes(q) ||
       item.tag.toLowerCase().includes(q) ||
-      item.borrower.toLowerCase().includes(q) ||
-      item.matric.toLowerCase().includes(q) ||
-      item.id.toLowerCase().includes(q)
-    );
-  });
-
-  const filteredGrace = graceExpiredSlots.filter((item) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      item.name.toLowerCase().includes(q) ||
-      item.code.toLowerCase().includes(q) ||
       item.borrower.toLowerCase().includes(q) ||
       item.matric.toLowerCase().includes(q) ||
       item.id.toLowerCase().includes(q)
@@ -208,12 +170,6 @@ export const OfficerOperationsHub: React.FC = () => {
     addAuditLog('Notice Issued', `Officer issued return summons for loan ${tokenCode} to ${name}.`, 'hardware');
   };
 
-  const handleRevokeGraceSlot = (bookingId: string, venue: string, tokenCode: string) => {
-    setRevokedItems((prev) => ({ ...prev, [tokenCode]: true }));
-    autoCancelExpiredBooking(bookingId);
-    releaseToWaitlist(bookingId);
-    addToast('Slot Revoked', `${venue} (${tokenCode}) cancelled and reallocated to waitlist.`, 'error');
-  };
 
   const handleApprove = (item: typeof pendingApprovals[0]) => {
     if (item.type === 'space') {
@@ -391,7 +347,7 @@ export const OfficerOperationsHub: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Critical compliance breaches, elapsed 15-minute check-in windows, and pending authorizations
+                  Overdue hardware and pending authorizations
                 </p>
               </div>
             </div>
@@ -407,16 +363,6 @@ export const OfficerOperationsHub: React.FC = () => {
                 }`}
               >
                 Overdue hardware ({overdueHardwareItems.length})
-              </button>
-              <button
-                onClick={() => setQueueTab('GRACE_EXPIRED')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  queueTab === 'GRACE_EXPIRED'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Grace expired ({graceExpiredSlots.length})
               </button>
               <button
                 onClick={() => setQueueTab('PENDING')}
@@ -451,7 +397,7 @@ export const OfficerOperationsHub: React.FC = () => {
                       <td colSpan={5} className="py-8 text-center text-slate-400">
                         <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
                         <span className="font-medium text-slate-600 text-xs">No overdue equipment assets</span>
-                        <p className="text-xs text-slate-400 mt-0.5">All hardware in circulation is within valid loan period.</p>
+
                       </td>
                     </tr>
                   ) : (
@@ -495,57 +441,6 @@ export const OfficerOperationsHub: React.FC = () => {
                   )
                 )}
 
-                {/* 2. GRACE PERIOD EXPIRED ROWS */}
-                {queueTab === 'GRACE_EXPIRED' && (
-                  filteredGrace.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
-                        <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
-                        <span className="font-medium text-slate-600 text-xs">No expired check-in reservations</span>
-                        <p className="text-xs text-slate-400 mt-0.5">All active reservations have either checked in on time or are not yet expired.</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredGrace.map((row) => {
-                      const isRevoked = revokedItems[row.id];
-                      return (
-                        <tr key={row.id} className="hover:bg-slate-50/60 transition-colors">
-                          <td className="py-3 px-4">
-                            <span className="font-mono text-slate-400 text-xs font-medium block">{row.id} • {row.code}</span>
-                            <span className="font-semibold text-slate-900">{row.name}</span>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className="font-medium text-slate-800 block">{row.borrower}</span>
-                            <span className="font-mono text-slate-400 text-xs">{row.matric}</span>
-                          </td>
-                          <td className="py-3 px-4 font-mono text-amber-700 font-medium">
-                            {row.slot}
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                              {row.violation}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              onClick={() => handleRevokeGraceSlot(row.bookingId, row.name, row.id)}
-                              disabled={isRevoked}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                                isRevoked
-                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                  : 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
-                              }`}
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>{isRevoked ? 'Slot reallocated' : 'Revoke & waitlist'}</span>
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )
-                )}
-
                 {/* 3. PENDING APPROVALS ROWS */}
                 {queueTab === 'PENDING' && (
                   filteredPending.length === 0 ? (
@@ -553,7 +448,7 @@ export const OfficerOperationsHub: React.FC = () => {
                       <td colSpan={5} className="py-8 text-center text-slate-400">
                         <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
                         <span className="font-medium text-slate-600 text-xs">All requests reviewed and authorized</span>
-                        <p className="text-xs text-slate-400 mt-0.5">No space reservations or hardware loan authorizations pending officer review.</p>
+
                       </td>
                     </tr>
                   ) : (
@@ -610,9 +505,7 @@ export const OfficerOperationsHub: React.FC = () => {
                 <h2 className="text-sm font-semibold text-slate-900">
                   Reserved spaces directory
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Live overview of laboratory spaces currently occupied or scheduled by students and staff
-                </p>
+
               </div>
             </div>
             <span className="font-mono text-xs font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200 self-start sm:self-auto">
@@ -718,9 +611,7 @@ export const OfficerOperationsHub: React.FC = () => {
                 <h2 className="text-sm font-semibold text-slate-900">
                   Booked & issued hardware directory
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Live overview of laboratory hardware assets currently checked out or reserved by borrowers
-                </p>
+
               </div>
             </div>
             <span className="font-mono text-xs font-medium px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200 self-start sm:self-auto">

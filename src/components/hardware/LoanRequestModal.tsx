@@ -36,19 +36,20 @@ export const LoanRequestModal: React.FC<LoanRequestModalProps> = ({ item, onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/40 backdrop-blur-xs">
-      <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
+      <div role="dialog" aria-modal="true" aria-label="Book hardware" className="pulse-dialog bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
         
         {/* Header */}
         <div className="p-5 border-b border-slate-100 flex items-start justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">{item.name}</h3>
+            <h3 className="text-sm font-bold text-slate-900">Book hardware</h3>
+              <strong className="pulse-dialog-resource">{item.name}</strong>
             <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">Tag: {item.tag} • Serial: {item.serialNumber}</p>
           </div>
-          <button
+          <button data-text-control
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            Close
           </button>
         </div>
 

@@ -204,12 +204,12 @@ export const ReportsManagementModule: React.FC = () => {
               className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:border-slate-400 focus:bg-white text-slate-900 placeholder:text-slate-400"
             />
             {searchQuery && (
-              <button
+              <button data-text-control
                 type="button"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
               >
-                <X className="w-3 h-3" />
+                Clear
               </button>
             )}
           </div>
@@ -397,12 +397,12 @@ export const ReportsManagementModule: React.FC = () => {
               </div>
 
               {/* Close Button */}
-              <button
+              <button data-text-control
                 type="button"
                 onClick={() => setActiveReport(null)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Close
               </button>
             </div>
 
@@ -603,12 +603,12 @@ export const ReportsManagementModule: React.FC = () => {
               alt="Evidence Fullscreen"
               className="max-h-[85vh] w-auto rounded-2xl object-contain shadow-2xl border border-white/20"
             />
-            <button
+            <button data-text-control
               type="button"
               onClick={() => setViewingPhotoFullscreen(null)}
               className="absolute top-3 right-3 p-2 rounded-full bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              Close
             </button>
           </div>
         </div>

@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
+import { Building2, CalendarCheck, ChartNoAxesColumn, ClipboardList, Cpu, LayoutDashboard, LogOut, Mail, Menu, ScanLine, Ticket, UserRound, Wrench, X } from 'lucide-react';
 import { useLabPulse } from '../../context/LabPulseContext';
-import { 
-  Building2, 
-  Cpu, 
-  QrCode, 
-  CheckSquare2, 
-  BarChart3, 
-  Radio, 
-  Menu, 
-  X, 
-  Inbox, 
-  Wrench 
-} from 'lucide-react';
+
+const navIcons: Record<string, typeof LayoutDashboard> = {
+  dashboard: LayoutDashboard,
+  labs: Building2,
+  hardware: Cpu,
+  'my-passes': Ticket,
+  messages: Mail,
+  telemetry: ChartNoAxesColumn,
+  'officer-station': ScanLine,
+  reports: ClipboardList,
+  supervisor: CalendarCheck,
+};
 
 export const Navbar: React.FC = () => {
   const { 
@@ -35,162 +36,113 @@ export const Navbar: React.FC = () => {
       return [
         { 
           id: 'messages', 
-          label: 'Messages', 
-          icon: Inbox,
+          label: 'Messages',
           badge: pendingOfficerApprovalCount > 0 ? pendingOfficerApprovalCount : undefined
         },
-        { id: 'telemetry', label: 'Analytics', icon: BarChart3 },
-        { id: 'labs', label: 'Spaces', icon: Building2 },
-        { id: 'hardware', label: 'Hardware', icon: Cpu },
+        { id: 'telemetry', label: 'Analytics' },
+        { id: 'labs', label: 'Spaces' },
+        { id: 'hardware', label: 'Hardware' },
         { 
           id: 'officer-station', 
-          label: 'Scanner Station', 
-          icon: Radio,
+          label: 'Scanner Station',
           badge: pendingOfficerApprovalCount > 0 ? pendingOfficerApprovalCount : undefined
         },
         { 
           id: 'reports', 
-          label: 'Reports', 
-          icon: Wrench,
+          label: 'Reports',
           badge: pendingReportsCount > 0 ? pendingReportsCount : undefined
         },
       ];
     }
     if (currentRole === 'lecturer') {
       return [
-        { id: 'labs', label: 'Spaces', icon: Building2 },
-        { id: 'hardware', label: 'Hardware', icon: Cpu },
-        { id: 'my-passes', label: 'My Passes', icon: QrCode },
+        { id: 'labs', label: 'Spaces' },
+        { id: 'hardware', label: 'Hardware' },
+        { id: 'my-passes', label: 'My Passes' },
         { 
           id: 'supervisor', 
-          label: 'Endorsements', 
-          icon: CheckSquare2,
+          label: 'Endorsements',
           badge: pendingEndorsementsCount > 0 ? pendingEndorsementsCount : undefined
         },
         { 
           id: 'messages', 
-          label: 'Messages', 
-          icon: Inbox,
+          label: 'Messages',
           badge: unreadNotificationsCount > 0 ? unreadNotificationsCount : undefined
         },
       ];
     }
     // student role
     return [
-      { id: 'labs', label: 'Spaces', icon: Building2 },
-      { id: 'hardware', label: 'Hardware', icon: Cpu },
-      { id: 'my-passes', label: 'My Passes', icon: QrCode },
+      { id: 'labs', label: 'Spaces' },
+      { id: 'hardware', label: 'Hardware' },
+      { id: 'my-passes', label: 'My Passes' },
       { 
         id: 'messages', 
-        label: 'Messages', 
-        icon: Inbox,
+        label: 'Messages',
         badge: unreadNotificationsCount > 0 ? unreadNotificationsCount : undefined
       },
     ];
   };
 
-  const visibleLinks = getNavLinks();
+  const visibleLinks = [{ id: 'dashboard', label: 'Dashboard', badge: undefined }, ...getNavLinks()];
+
+  const { currentUser, openReportModal, logout } = useLabPulse();
+
+  const goTo = (tab: string) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+  };
 
   return (
-    <header className="sticky top-3 z-40 px-3 sm:px-6 w-full max-w-6xl mx-auto">
-      <div className="clean-nav rounded-2xl px-4 py-2 flex items-center justify-between gap-3 transition-colors duration-150">
-        
-        {/* Brand */}
-        <div 
-          className="flex items-center gap-2.5 cursor-pointer select-none" 
-          onClick={() => setActiveTab(currentRole === 'admin' ? 'messages' : 'labs')}
+    <aside className="pulse-sidebar">
+      <div className="pulse-sidebar-top">
+        <button type="button" className="workspace-brand" onClick={() => goTo('dashboard')}>
+          <span aria-hidden="true">LP</span> LabPulse
+        </button>
+        <button
+          type="button"
+          className="pulse-menu-toggle"
+          aria-controls="workspace-menu"
+          aria-expanded={mobileMenuOpen}
+          onClick={() => setMobileMenuOpen((open) => !open)}
         >
-          <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center text-white font-semibold text-xs tracking-tight">
-            LP
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-sm tracking-tight text-slate-900">LabPulse</span>
-            <span className="text-xs text-slate-400 font-normal">FCSIT UM</span>
-          </div>
-        </div>
+          {mobileMenuOpen ? <X className="pulse-icon" aria-hidden="true" /> : <Menu className="pulse-icon" aria-hidden="true" />}
+          {mobileMenuOpen ? 'Close menu' : 'Menu'}
+        </button>
+      </div>
 
-        {/* Minimal Navigation Items */}
-        <nav className="hidden md:flex items-center gap-1">
+      <div id="workspace-menu" className="pulse-menu" data-open={mobileMenuOpen}>
+        <nav aria-label="Workspace">
           {visibleLinks.map((link) => {
-            const Icon = link.icon;
-            const isActive = activeTab === link.id;
-
+            const Icon = navIcons[link.id];
             return (
-              <button
-                key={link.id}
-                onClick={() => setActiveTab(link.id)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 ${
-                  isActive
-                    ? 'bg-slate-900 text-white font-medium shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                <Icon className="w-4 h-4 text-slate-400 shrink-0" />
-                <span>{link.label}</span>
-                {link.badge !== undefined && (
-                  <span className={`text-xs font-mono tabular-nums font-medium px-1.5 py-0.5 rounded-md leading-none ${
-                    link.id === 'messages'
-                      ? isActive
-                        ? 'bg-white text-slate-900'
-                        : 'bg-slate-100 text-slate-700'
-                      : isActive
-                      ? 'bg-amber-400 text-slate-950 font-semibold'
-                      : 'bg-rose-50 text-rose-700 border border-rose-200'
-                  }`}>
-                    {link.badge}
-                  </span>
-                )}
-              </button>
+            <button
+              key={link.id}
+              type="button"
+              aria-current={activeTab === link.id ? 'page' : undefined}
+              onClick={() => goTo(link.id)}
+            >
+              <span className="pulse-icon-label"><Icon className="pulse-icon" aria-hidden="true" />{link.label}</span>
+              {link.badge !== undefined && <span className="pulse-nav-count">{link.badge}</span>}
+            </button>
             );
           })}
         </nav>
 
-        {/* Mobile Menu Toggle (Small screens only) */}
-        <div className="md:hidden flex items-center">
-          <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
-            aria-label="Toggle Navigation Menu"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        <div className="pulse-sidebar-actions">
+          {currentRole !== 'admin' && (
+            <button type="button" onClick={() => {
+              setMobileMenuOpen(false);
+              openReportModal('SPACE');
+            }}><span className="pulse-icon-label"><Wrench className="pulse-icon" aria-hidden="true" />Report defect</span></button>
+          )}
+          <button type="button" aria-current={activeTab === 'account' ? 'page' : undefined} onClick={() => goTo('account')}>
+            <span className="pulse-icon-label"><UserRound className="pulse-icon" aria-hidden="true" />Account</span>
           </button>
+          <div className="pulse-sidebar-user">{currentUser.name}</div>
+          <button type="button" className="pulse-signout" onClick={logout}><span className="pulse-icon-label"><LogOut className="pulse-icon" aria-hidden="true" />Sign out</span></button>
         </div>
       </div>
-
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="md:hidden mt-2 p-2 bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col gap-1 animate-in fade-in duration-150">
-          {visibleLinks.map((link) => {
-            const Icon = link.icon;
-            const isActive = activeTab === link.id;
-
-            return (
-              <button
-                key={link.id}
-                onClick={() => {
-                  setActiveTab(link.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                  isActive ? 'bg-slate-900 text-white font-semibold' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Icon className="w-4 h-4 text-slate-400" />
-                  <span>{link.label}</span>
-                </div>
-                {link.badge !== undefined && (
-                  <span className={`text-xs font-mono tabular-nums font-medium px-1.5 py-0.5 rounded-md ${
-                    link.id === 'messages' ? 'bg-slate-100 text-slate-800' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                  }`}>
-                    {link.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </header>
+    </aside>
   );
 };

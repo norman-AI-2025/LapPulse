@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLabPulse } from '../../context/LabPulseContext';
 import { LabRoom } from '../../types';
-import { isSlotWithin2Hours, getEarliestBookingTimeStr } from '../../utils/timeUtils';
+import { isSlotOverlapping, isSlotWithin2Hours, getEarliestBookingTimeStr, parseTimeToMinutes } from '../../utils/timeUtils';
 import { 
   ArrowLeft, 
   ChevronLeft, 
@@ -32,7 +32,7 @@ interface SpaceTimetableViewProps {
   onSelectRoom: (roomId: string) => void;
 }
 
-// 30-minute operational time blocks (08:00 am to 05:00 pm) matching university schedule
+// 30-minute operational time blocks (08:00 am to 10:00 pm) matching university schedule
 export const TIME_BLOCKS = [
   '08:00 am - 08:30 am',
   '08:30 am - 09:00 am',
@@ -52,6 +52,16 @@ export const TIME_BLOCKS = [
   '03:30 pm - 04:00 pm',
   '04:00 pm - 04:30 pm',
   '04:30 pm - 05:00 pm',
+  '05:00 pm - 05:30 pm',
+  '05:30 pm - 06:00 pm',
+  '06:00 pm - 06:30 pm',
+  '06:30 pm - 07:00 pm',
+  '07:00 pm - 07:30 pm',
+  '07:30 pm - 08:00 pm',
+  '08:00 pm - 08:30 pm',
+  '08:30 pm - 09:00 pm',
+  '09:00 pm - 09:30 pm',
+  '09:30 pm - 10:00 pm',
 ];
 
 interface DayInfo {
@@ -119,35 +129,18 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
 
   const [purpose, setPurpose] = useState('');
   const [isFYP, setIsFYP] = useState(room.highResource);
+  const durations: Record<string, number> = { '30 Mins': 30, '1 Hour': 60, '2 Hours': 120, '3 Hours': 180 };
   const [duration, setDuration] = useState('1 Hour');
+  const [bookingError, setBookingError] = useState('');
+  const fitsBookingHours = (block: string, choice: string) =>
+    parseTimeToMinutes(block.split(' - ')[0]) + durations[choice] <= 22 * 60;
 
-  const calculateSlotWithDuration = (startBlock: string, durationStr: string) => {
-    try {
-      const startTime = startBlock.split(' - ')[0].trim();
-      const [timePart, modifier] = startTime.split(' ');
-      let [hours, minutes] = timePart.split(':').map(Number);
-      if (modifier === 'pm' && hours < 12) hours += 12;
-      if (modifier === 'am' && hours === 12) hours = 0;
-
-      let addMinutes = 60;
-      if (durationStr === '30 Mins') addMinutes = 30;
-      if (durationStr === '1 Hour') addMinutes = 60;
-      if (durationStr === '2 Hours') addMinutes = 120;
-      if (durationStr === '3 Hours') addMinutes = 180;
-      if (durationStr === '4 Hours (Half-Day)') addMinutes = 240;
-
-      const totalMinutes = hours * 60 + minutes + addMinutes;
-      let endHours = Math.floor(totalMinutes / 60);
-      const endMinutes = totalMinutes % 60;
-      const endModifier = endHours >= 12 ? 'pm' : 'am';
-      let displayEndHours = endHours > 12 ? endHours - 12 : endHours;
-      if (displayEndHours === 0) displayEndHours = 12;
-
-      const endTimeStr = `${String(displayEndHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')} ${endModifier}`;
-      return `${startTime} - ${endTimeStr}`;
-    } catch {
-      return startBlock;
-    }
+  const calculateSlotWithDuration = (block: string, choice: string) => {
+    const start = block.split(' - ')[0];
+    const end = parseTimeToMinutes(start) + durations[choice];
+    const hours = Math.floor(end / 60) % 24;
+    const minutes = String(end % 60).padStart(2, '0');
+    return `${start} - ${String(hours % 12 || 12).padStart(2, '0')}:${minutes} ${hours >= 12 ? 'pm' : 'am'}`;
   };
 
   // Follows real current system time and date
@@ -199,38 +192,6 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
   };
 
   const weekDays = getWeekDays(weekOffset);
-
-  // Helper to parse time string like "08:00 am", "08:30 pm", "14:00", "10:00" to minutes from midnight
-  const parseTimeToMinutes = (tStr: string): number => {
-    const clean = tStr.trim().toLowerCase();
-    const isPM = clean.includes('pm');
-    const isAM = clean.includes('am');
-    const numPart = clean.replace(/[a-z]/g, '').trim();
-    const [hStr, mStr] = numPart.split(':');
-    let hours = parseInt(hStr, 10);
-    const minutes = mStr ? parseInt(mStr, 10) : 0;
-    if (isPM && hours < 12) hours += 12;
-    if (isAM && hours === 12) hours = 0;
-    return hours * 60 + minutes;
-  };
-
-  // Check if two time ranges [start1, end1] and [start2, end2] overlap
-  const isSlotOverlapping = (slotA: string, slotB: string): boolean => {
-    try {
-      const partsA = slotA.split('-');
-      const partsB = slotB.split('-');
-      if (partsA.length < 2 || partsB.length < 2) return false;
-
-      const startA = parseTimeToMinutes(partsA[0]);
-      const endA = parseTimeToMinutes(partsA[1]);
-      const startB = parseTimeToMinutes(partsB[0]);
-      const endB = parseTimeToMinutes(partsB[1]);
-
-      return startA < endB && endA > startB;
-    } catch {
-      return false;
-    }
-  };
 
   // Check if a time block is covered by an existing booking
   const getBookingForCell = (dateStr: string, timeBlock: string) => {
@@ -340,6 +301,8 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
         timeBlock
       });
       setPurpose('');
+      setBookingError('');
+      setDuration(fitsBookingHours(timeBlock, '1 Hour') ? '1 Hour' : '30 Mins');
       setIsFYP(room.highResource);
     }
   };
@@ -376,7 +339,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
 
     const finalSlot = calculateSlotWithDuration(activeBookingSlot.timeBlock, duration);
 
-    createBooking({
+    const result = createBooking({
       roomId: room.id,
       date: activeBookingSlot.date,
       slot: finalSlot,
@@ -386,7 +349,8 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
       supervisorEmail: isFYP ? 'amirrudin@um.edu.my' : undefined,
     });
 
-    setActiveBookingSlot(null);
+    if (result.success) setActiveBookingSlot(null);
+    else setBookingError(result.message);
   };
 
   const roomPendingBookings = bookings.filter(
@@ -519,8 +483,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
             className="text-sky-600 hover:text-sky-800 flex items-center gap-1 transition-colors cursor-pointer"
             title="View previous week"
           >
-            <span>Last Week</span>
-            <span className="text-sm font-bold">⬅</span>
+            Previous week
           </button>
 
           <button
@@ -539,41 +502,34 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
             className="text-sky-600 hover:text-sky-800 flex items-center gap-1 transition-colors cursor-pointer"
             title="View next week"
           >
-            <span className="text-sm font-bold">➡</span>
-            <span>Next Week</span>
+            Next week
           </button>
         </div>
       </div>
 
       {/* THE INTERACTIVE TIMETABLE GRID (FAITHFUL TO FCSIT SCREENSHOT WITH APPLE-GRADE FINISH) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="booking-panel">
         
         {/* Scrollable Container */}
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse min-w-[920px] select-none">
+          <table className="booking-grid" aria-label="Weekly room availability">
             
             {/* Table Header: Days of the Week */}
             <thead>
-              <tr className="bg-[#176B76] text-white">
+              <tr>
                 {/* Sticky top-left empty header cell matching screenshot */}
-                <th className="sticky left-0 z-20 p-3 w-40 text-center font-bold text-[11px] border-r border-b border-white bg-[#176B76] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.2)]">
-                  Time Slot
+                <th scope="col" className="booking-time">
+                  Time slot
                 </th>
 
                 {weekDays.map((day) => (
                   <th
                     key={day.dateStr}
-                    className={`p-3 text-center border-r border-b border-white transition-colors ${
-                      day.isToday ? 'bg-[#22B2B2] text-white font-bold' : 'bg-[#176B76]'
-                    }`}
+                    scope="col" data-today={day.isToday || undefined}
                   >
                     <div className="font-semibold text-xs">{day.dayName}</div>
                     <div className="text-xs font-mono opacity-90 mt-0.5">{day.displayDate}</div>
-                    {day.isToday && (
-                      <span className="inline-block mt-1 text-xs font-mono font-medium bg-white/20 text-white px-2 py-0.5 rounded-md">
-                        Today
-                      </span>
-                    )}
+
                   </th>
                 ))}
               </tr>
@@ -585,9 +541,9 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 <tr key={timeBlock} className="transition-colors">
                   
                   {/* Sticky Time Block Label Column */}
-                  <td className="sticky left-0 z-10 p-2.5 font-mono text-xs font-medium text-white bg-[#176B76] border-r border-b border-white text-center whitespace-nowrap shadow-[2px_0_5px_-2px_rgba(0,0,0,0.2)]">
+                  <th scope="row" className="booking-time">
                     {timeBlock}
-                  </td>
+                  </th>
 
                   {/* 7 Days Columns */}
                   {weekDays.map((day) => {
@@ -599,10 +555,10 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                       return (
                         <td
                           key={day.dateStr}
-                          className="p-1 border-r border-b border-white bg-[#801818] text-white text-center cursor-not-allowed select-none transition-colors"
+                          className="p-1 border-r border-b border-white bg-slate-200 text-slate-700 text-center cursor-not-allowed select-none transition-colors"
                         >
                           {rowIndex === 0 ? (
-                            <div className="py-1 font-semibold text-xs text-white">
+                            <div className="py-1 font-semibold text-xs">
                               {day.holidayName}
                             </div>
                           ) : (
@@ -617,7 +573,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                       return (
                         <td
                           key={day.dateStr}
-                          className="p-1 border-r border-b border-white bg-[#E5E7EB] text-slate-400 text-center text-xs"
+                          className="p-1 border-r border-b border-white bg-[#f1f3f6] text-slate-400 text-center text-xs"
                         >
                           {rowIndex === 0 && <span className="font-medium text-slate-500">Closed</span>}
                         </td>
@@ -629,27 +585,16 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                       const isPending = booking.status === 'Pending Endorsement' || booking.status === 'Pending Approval';
                       const prevBooking = rowIndex > 0 ? getBookingForCell(day.dateStr, TIME_BLOCKS[rowIndex - 1]) : null;
                       const isFirstSlot = !prevBooking || prevBooking.id !== booking.id;
-                      const nextBooking = rowIndex < TIME_BLOCKS.length - 1 ? getBookingForCell(day.dateStr, TIME_BLOCKS[rowIndex + 1]) : null;
-                      const isLastSlot = !nextBooking || nextBooking.id !== booking.id;
 
                       return (
                         <td
                           key={day.dateStr}
-                          onClick={() => handleCellClick(day, timeBlock)}
-                          className={`p-1 border-r ${
-                            isLastSlot ? 'border-b border-b-white' : 'border-b border-b-white/20'
-                          } border-white cursor-pointer transition-colors ${
-                            isPending
-                              ? 'bg-[#FFEB3B] text-slate-900 hover:bg-yellow-300'
-                              : isMyBooking
-                              ? 'bg-[#002B7F] text-white hover:bg-blue-900'
-                              : 'bg-[#00B4D8] text-white hover:bg-[#0096C7]'
-                          }`}
+                          data-booking-state={isPending ? 'pending' : isMyBooking ? 'mine' : 'booked'}
                           title={`Booked by ${booking.userName} (${booking.userMatric || 'ID'})\nPurpose: ${booking.purpose}\nStatus: ${booking.status}\nToken: ${booking.tokenCode}`}
                         >
                           {isFirstSlot ? (
-                            <div className="p-1 rounded text-xs leading-tight flex flex-col justify-between h-full min-h-[44px]">
-                              <div className="flex items-center justify-between gap-1">
+                            <button type="button" className="booking-cell booking-reservation" onClick={() => handleCellClick(day, timeBlock)}>
+                              <span className="flex items-center justify-between gap-1">
                                 <span className={`font-mono font-medium text-xs px-1.5 py-0.5 rounded-md ${
                                   isPending
                                     ? 'bg-slate-900 text-white'
@@ -662,18 +607,14 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                                 <span className="font-mono text-xs opacity-80">
                                   {booking.tokenCode}
                                 </span>
-                              </div>
+                              </span>
 
-                              <div className="font-semibold truncate text-xs mt-0.5">
+                              <span className="block font-semibold truncate text-xs mt-0.5">
                                 {booking.userName}
-                              </div>
-
-                              <div className="text-xs opacity-90 truncate italic">
-                                "{booking.purpose || 'Space reservation'}"
-                              </div>
-                            </div>
+                              </span>
+                            </button>
                           ) : (
-                            <div className="h-5" />
+                            <button type="button" className="booking-cell" aria-label={`View reservation for ${day.displayDate}, ${timeBlock}`} onClick={() => handleCellClick(day, timeBlock)}>View</button>
                           )}
                         </td>
                       );
@@ -684,7 +625,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                       return (
                         <td
                           key={day.dateStr}
-                          className="p-1 border-r border-b border-white bg-[#E5E7EB]/80 text-slate-300 text-center cursor-not-allowed select-none"
+                          className="p-1 border-r border-b border-white bg-[#f1f3f6]/80 text-slate-300 text-center cursor-not-allowed select-none"
                           title="Past date - reservations closed"
                         >
                           <div className="h-5" />
@@ -697,7 +638,6 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                       return (
                         <td
                           key={day.dateStr}
-                          onClick={() => handleCellClick(day, timeBlock)}
                           className="p-1 border-r border-b border-white bg-slate-100 text-slate-400 text-center cursor-not-allowed select-none transition-colors"
                           title={`Advance Notice Required: Earliest booking starts at ${getEarliestBookingTimeStr()} (< 2 hours from now)`}
                         >
@@ -731,15 +671,13 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                     return (
                       <td
                         key={day.dateStr}
-                        onClick={() => handleCellClick(day, timeBlock)}
-                        className="p-1 border-r border-b border-white bg-[#E5E7EB] hover:bg-teal-100/70 transition-colors cursor-pointer group text-center"
+                        data-booking-state="available"
                       >
-                        <div className="h-5 flex items-center justify-center">
-                          <span className="opacity-0 group-hover:opacity-100 transition-opacity text-xs font-medium text-teal-800 flex items-center gap-0.5">
-                            <Plus className="w-3 h-3 text-teal-700" />
-                            <span>Book</span>
-                          </span>
-                        </div>
+                        {!isOfficer && (
+                          <button type="button" className="booking-cell" aria-label={`Book ${day.displayDate}, ${timeBlock}`} onClick={() => handleCellClick(day, timeBlock)}>
+                            <span className="pulse-icon-label booking-cell-action"><Plus className="pulse-icon" aria-hidden="true" />Book</span>
+                          </button>
+                        )}
                       </td>
                     );
                   })}
@@ -751,11 +689,11 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
 
         {/* Legend Bar at Bottom */}
         <div className="p-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs font-medium">
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-4">
             <span className="text-slate-500 font-medium text-xs">Legend:</span>
             
             <div className="flex items-center gap-2">
-              <span className="w-4 h-4 rounded-xs bg-[#E5E7EB] border border-slate-300 inline-block shadow-xs" />
+              <span className="w-4 h-4 rounded-xs bg-[#f1f3f6] border border-slate-300 inline-block shadow-xs" />
               <span className="text-slate-800">Available</span>
             </div>
 
@@ -765,22 +703,22 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="w-5 h-4 rounded-xs bg-[#00B4D8] inline-block shadow-xs" />
+              <span className="w-5 h-4 rounded-xs bg-[#dfe8ff] inline-block shadow-xs" />
               <span className="text-slate-800">Booked</span>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="w-5 h-4 rounded-xs bg-[#801818] inline-block shadow-xs" />
-              <span className="text-slate-800">Close</span>
+              <span className="w-5 h-4 rounded-xs bg-slate-200 inline-block shadow-xs" />
+              <span className="text-slate-800">Closed</span>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="w-5 h-4 rounded-xs bg-[#FFEB3B] border border-amber-300 inline-block shadow-xs" />
+              <span className="w-5 h-4 rounded-xs bg-[#fff0c7] border border-amber-300 inline-block shadow-xs" />
               <span className="text-slate-800">Pending</span>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="w-5 h-4 rounded-xs bg-[#002B7F] inline-block shadow-xs" />
+              <span className="w-5 h-4 rounded-xs bg-[#2456f5] inline-block shadow-xs" />
               <span className="text-blue-900 font-bold">My Booking</span>
             </div>
 
@@ -884,7 +822,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
                   <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-80" />
                   <p className="text-xs font-semibold text-slate-700">All Space Requests Cleared</p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">No pending reservation requests in queue for this laboratory.</p>
+
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -983,7 +921,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-100">
                   <Clock className="w-8 h-8 text-slate-400 mx-auto mb-2 opacity-60" />
                   <p className="text-xs font-semibold text-slate-700">No Booking History Yet</p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">Past and completed sessions will be logged here.</p>
+
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -1219,7 +1157,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
       {/* MODAL 1: Clean Interactive Booking Drawer when clicking an Available cell (STUDENTS ONLY) */}
       {!isOfficer && activeBookingSlot && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className="pulse-dialog bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
             
             <div className="p-5 border-b border-slate-100 flex items-start justify-between">
               <div>
@@ -1229,11 +1167,11 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 <h3 className="text-base font-bold text-slate-900 mt-0.5">{room.name}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{room.floor}, {room.block}</p>
               </div>
-              <button
+              <button data-text-control
                 onClick={() => setActiveBookingSlot(null)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 
@@ -1279,12 +1217,13 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                   </span>
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {['30 Mins', '1 Hour', '2 Hours', '3 Hours'].map((d) => (
+                  {Object.keys(durations).map((d) => (
                     <button
                       key={d}
                       type="button"
-                      onClick={() => setDuration(d)}
-                      className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-colors duration-150 cursor-pointer ${
+                      disabled={!fitsBookingHours(activeBookingSlot.timeBlock, d)}
+                      onClick={() => { setDuration(d); setBookingError(''); }}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-colors duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         duration === d
                           ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                           : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -1295,6 +1234,8 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {bookingError && <p role="alert" className="text-rose-700">{bookingError}</p>}
 
               {/* FYP Checkbox */}
               <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer">
@@ -1340,7 +1281,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSlotWithin2Hours(activeBookingSlot.date, activeBookingSlot.timeBlock)}
-                  className="px-5 py-2 bg-[#002B7F] hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl shadow-sm transition-colors cursor-pointer"
+                  className="px-5 py-2 bg-[#2456f5] hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl shadow-sm transition-colors cursor-pointer"
                 >
                   Submit for Staff Approval
                 </button>
@@ -1353,7 +1294,7 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
       {/* MODAL 3: Submit New Space Incident / Issue Report */}
       {isReportModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className="pulse-dialog bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
             <div className="p-5 border-b border-slate-100 flex items-start justify-between">
               <div>
                 <span className="text-xs font-mono font-medium text-rose-600">
@@ -1362,12 +1303,12 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 <h3 className="text-base font-bold text-slate-900 mt-0.5">{room.name}</h3>
                 <p className="text-xs text-slate-500">{room.floor}, {room.block}</p>
               </div>
-              <button
+              <button data-text-control
                 type="button"
                 onClick={() => setIsReportModalOpen(false)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 
@@ -1471,11 +1412,11 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                   {inspectSlot.date} • {inspectSlot.booking.slot || inspectSlot.timeBlock}
                 </p>
               </div>
-              <button
+              <button data-text-control
                 onClick={() => setInspectSlot(null)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Close
               </button>
             </div>
 
@@ -1500,17 +1441,19 @@ export const SpaceTimetableView: React.FC<SpaceTimetableViewProps> = ({
                 >
                   View my digital pass
                 </button>
-              ) : (
+              ) : !isOfficer && ['Approved', 'Active'].includes(inspectSlot.booking.status) ? (
                 <button
                   onClick={() => {
-                    joinWaitlist('room', room.id, room.name, `${inspectSlot.date} (${inspectSlot.timeBlock})`, inspectSlot.date);
-                    setInspectSlot(null);
+                    const { date, slot } = inspectSlot.booking;
+                    const result = joinWaitlist('room', room.id, room.name, slot, date);
+                    if (result.success) setInspectSlot(null);
+                    else addToast('Waitlist', result.message, 'warning');
                   }}
                   className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors duration-150 shadow-xs cursor-pointer"
                 >
                   Join waitlist for this slot
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

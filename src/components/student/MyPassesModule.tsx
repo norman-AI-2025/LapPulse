@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLabPulse } from '../../context/LabPulseContext';
 import { QRCodeCard } from '../common/QRCodeCard';
-import { sounds } from '../../utils/audio';
 import { 
   QrCode, 
   Clock, 
@@ -10,7 +9,6 @@ import {
   CheckCircle2, 
   Plus,
   X,
-  Scan,
   Sparkles,
   AlertTriangle,
   ArrowRight,
@@ -24,11 +22,6 @@ export const MyPassesModule: React.FC = () => {
     bookings, 
     loans, 
     cancelBooking, 
-    autoCancelExpiredBooking,
-    checkInBooking, 
-    checkOutBooking,
-    verifyAndIssueLoan,
-    processReturn,
     setActiveTab
   } = useLabPulse();
 
@@ -41,54 +34,7 @@ export const MyPassesModule: React.FC = () => {
   // Active space booking (Approved awaiting check-in OR Active)
   const approvedBooking = myBookings.find((b) => b.status === 'Approved');
   const activeBooking = myBookings.find((b) => b.status === 'Active');
-  const currentSpacePass = approvedBooking || activeBooking;
-
-  // 15-minute grace period countdown timer (in seconds)
-  // Default to 15 minutes (900 seconds) when session time has started / approved
-  const [deadlineTime, setDeadlineTime] = useState<number>(() => {
-    if (approvedBooking?.checkInDeadline) return approvedBooking.checkInDeadline;
-    return Date.now() + 15 * 60 * 1000;
-  });
-
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(() => {
-    return Math.max(0, Math.floor((deadlineTime - Date.now()) / 1000));
-  });
-
-  // When approved booking changes, ensure deadline is initialized
-  useEffect(() => {
-    if (approvedBooking) {
-      if (approvedBooking.checkInDeadline) {
-        setDeadlineTime(approvedBooking.checkInDeadline);
-      } else {
-        const newDeadline = Date.now() + 15 * 60 * 1000;
-        setDeadlineTime(newDeadline);
-      }
-    }
-  }, [approvedBooking?.id]);
-
-  // Countdown timer tick every second
-  useEffect(() => {
-    if (!approvedBooking) return;
-
-    const timer = setInterval(() => {
-      const remaining = Math.max(0, Math.floor((deadlineTime - Date.now()) / 1000));
-      setSecondsRemaining(remaining);
-
-      // AUTO-CANCEL when 15 minutes exceed without scanning QR code
-      if (remaining <= 0) {
-        clearInterval(timer);
-        autoCancelExpiredBooking(approvedBooking.id);
-      }
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [approvedBooking?.id, deadlineTime, autoCancelExpiredBooking]);
-
-  const formatCountdown = (secs: number) => {
-    const mins = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${String(mins).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
+  const currentSpacePass = activeBooking || approvedBooking;
 
   // Helper to calculate end time of slot for space checkout
   const getSlotEndTime = (slotStr: string) => {
@@ -116,48 +62,6 @@ export const MyPassesModule: React.FC = () => {
     return 'bg-slate-100 text-slate-700 font-semibold';
   };
 
-  // Process decoded token (ONLY WAY TO CHECK IN, CHECK OUT, BORROW, RETURN)
-  const processToken = useCallback((rawToken: string) => {
-    const clean = rawToken.trim().toUpperCase();
-    if (!clean) return;
-
-    // 1. Check Space Bookings
-    const booking = bookings.find((b) => b.tokenCode.toUpperCase() === clean || b.id === clean);
-    if (booking) {
-      sounds.playSuccessChime();
-
-      if (booking.status === 'Approved' || booking.status === 'Pending Approval') {
-        checkInBooking(booking.tokenCode);
-      } else if (booking.status === 'Active') {
-        checkOutBooking(booking.tokenCode);
-      }
-      return;
-    }
-
-    // 2. Check Hardware Loans
-    const loan = loans.find((l) => l.tokenCode.toUpperCase() === clean || l.id === clean);
-    if (loan) {
-      sounds.playSuccessChime();
-
-      if (loan.status === 'Pending Approval') {
-        verifyAndIssueLoan(
-          loan.tokenCode,
-          { chassisIntact: true, accessoriesIncluded: true, powersOnWithoutError: true },
-          'Borrow scanned via client verification'
-        );
-      } else if (loan.status === 'Active / Issued' || loan.status === 'Overdue') {
-        processReturn(
-          loan.tokenCode,
-          'Excellent',
-          { chassisIntact: true, accessoriesIncluded: true, powersOnWithoutError: true },
-          'Return verified on QR scan'
-        );
-      }
-      return;
-    }
-
-    sounds.playErrorBuzzer();
-  }, [bookings, loans, checkInBooking, checkOutBooking, verifyAndIssueLoan, processReturn]);
 
   // Filtered passes
   const showSpaces = passFilter === 'all' || passFilter === 'spaces';
@@ -168,7 +72,7 @@ export const MyPassesModule: React.FC = () => {
     : [];
 
   const visibleDevicePasses = showDevices
-    ? myLoans.filter((l) => l.status === 'Active / Issued' || l.status === 'Pending Approval')
+    ? myLoans.filter((l) => ['Active / Issued', 'Overdue', 'Pending Approval', 'Approved / Awaiting Pickup'].includes(l.status))
     : [];
 
   const totalVisibleCount = visibleSpacePasses.length + visibleDevicePasses.length;
@@ -177,14 +81,10 @@ export const MyPassesModule: React.FC = () => {
     <div className="space-y-5 max-w-6xl mx-auto pb-12 animate-in fade-in duration-200">
       
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2">
+      <div className="pulse-page-heading flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            My Passes & Loans
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Digital QR admission tokens. Staff & students present their check-in QR pass at the entrance turnstiles or counter stations to get scanned.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">My passes</h1>
+
         </div>
 
         <div className="flex items-center gap-2">
@@ -250,13 +150,11 @@ export const MyPassesModule: React.FC = () => {
         </span>
       </div>
 
-      {/* 15-MINUTE GRACE WATCHDOG BAR (SPACE CHECK-IN TIMER OR ACTIVE SESSION) */}
+      {/* SPACE PASS STATUS */}
       {showSpaces && currentSpacePass && (
         <div className={`rounded-xl p-4 sm:p-5 border transition-colors ${
           currentSpacePass.status === 'Active'
             ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-            : secondsRemaining < 180
-            ? 'bg-rose-50 border-rose-300 text-rose-950'
             : 'bg-amber-50/80 border-amber-200 text-amber-950'
         }`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
@@ -282,7 +180,7 @@ export const MyPassesModule: React.FC = () => {
                   }`}>
                     {currentSpacePass.status === 'Active'
                       ? 'Session active • Checked in'
-                      : `Check-in window: ${formatCountdown(secondsRemaining)}`}
+                      : 'Ready for check-in'}
                   </span>
                   <span className="text-xs font-semibold text-slate-900">
                     {currentSpacePass.roomName} ({currentSpacePass.slot})
@@ -296,33 +194,13 @@ export const MyPassesModule: React.FC = () => {
                     </span>
                   ) : (
                     <span>
-                      Session has started. <strong>Present check-in QR pass at turnstile within {formatCountdown(secondsRemaining)}</strong>. Unclaimed passes will forfeit automatically.
+                      Present your check-in QR at the turnstile. It stays valid until scanned.
                     </span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* SCANNER ACTIONS */}
-            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-              {currentSpacePass.status === 'Approved' ? (
-                <button
-                  onClick={() => processToken(currentSpacePass.tokenCode)}
-                  className="px-3.5 py-2 rounded-lg bg-[#002B7F] hover:bg-blue-800 text-white text-xs font-medium flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-                >
-                  <Scan className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Get check-in QR scanned</span>
-                </button>
-              ) : (
-                <button
-                  onClick={() => processToken(currentSpacePass.tokenCode)}
-                  className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-                >
-                  <Scan className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Get checkout QR scanned</span>
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -332,9 +210,7 @@ export const MyPassesModule: React.FC = () => {
         <div className="bg-white rounded-xl p-8 text-center border border-slate-200">
           <QrCode className="w-8 h-8 text-slate-300 mx-auto mb-2" />
           <h3 className="text-xs font-semibold text-slate-800">No active passes found</h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            You don&apos;t have any active space or device passes matching this filter.
-          </p>
+
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -364,33 +240,10 @@ export const MyPassesModule: React.FC = () => {
                   ]}
                 />
 
-                {/* Scan Action Pill Under Each Pass Card */}
                 {b.status === 'Approved' && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => processToken(b.tokenCode)}
-                      className="flex-1 py-2 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Scan className="w-3.5 h-3.5 text-blue-700" />
-                      <span>Get check-in QR scanned</span>
-                    </button>
-                    
-                    <button
-                      onClick={() => cancelBooking(b.id)}
-                      className="py-2 px-3 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 text-xs font-medium transition-colors cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-
-                {b.status === 'Active' && (
-                  <button
-                    onClick={() => processToken(b.tokenCode)}
-                    className="w-full py-2 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Scan className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Get checkout QR scanned</span>
+                  <button type="button" onClick={() => cancelBooking(b.id)}
+                    className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
+                    Cancel
                   </button>
                 )}
               </div>
@@ -399,7 +252,7 @@ export const MyPassesModule: React.FC = () => {
 
           {/* 2. DEVICE / HARDWARE PASSES */}
           {visibleDevicePasses.map((l) => {
-            const isScanned = l.status === 'Active / Issued' || l.status === 'Returned';
+            const isScanned = l.status === 'Active / Issued' || l.status === 'Returned' || l.status === 'Overdue';
 
             return (
               <div key={l.id} className="space-y-2">
@@ -423,25 +276,6 @@ export const MyPassesModule: React.FC = () => {
                 />
 
                 {/* Scan Action Pill for Hardware */}
-                {l.status === 'Pending Approval' && (
-                  <button
-                    onClick={() => processToken(l.tokenCode)}
-                    className="w-full py-2 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Scan className="w-3.5 h-3.5 text-blue-700" />
-                    <span>Get QR scanned to borrow</span>
-                  </button>
-                )}
-
-                {(l.status === 'Active / Issued' || l.status === 'Overdue') && (
-                  <button
-                    onClick={() => processToken(l.tokenCode)}
-                    className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Scan className="w-3.5 h-3.5 text-cyan-300" />
-                    <span>Get return QR scanned</span>
-                  </button>
-                )}
               </div>
             );
           })}
@@ -498,25 +332,7 @@ export const MyPassesModule: React.FC = () => {
                       </span>
                     </td>
                     <td className="p-3 text-right">
-                      {b.status === 'Approved' ? (
-                        <button
-                          onClick={() => processToken(b.tokenCode)}
-                          className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium text-xs inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Scan className="w-3 h-3" />
-                          <span>Check in</span>
-                        </button>
-                      ) : b.status === 'Active' ? (
-                        <button
-                          onClick={() => processToken(b.tokenCode)}
-                          className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-800 hover:bg-slate-200 font-medium text-xs inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Scan className="w-3 h-3" />
-                          <span>Exit</span>
-                        </button>
-                      ) : (
-                        <span className="text-slate-400 text-xs">Concluded</span>
-                      )}
+                      {b.status === 'Approved' ? 'Check-in pass ready' : b.status === 'Active' ? 'Checkout pass ready' : '—'}
                     </td>
                   </tr>
                 ))}
@@ -538,25 +354,7 @@ export const MyPassesModule: React.FC = () => {
                       </span>
                     </td>
                     <td className="p-3 text-right">
-                      {l.status === 'Pending Approval' ? (
-                        <button
-                          onClick={() => processToken(l.tokenCode)}
-                          className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium text-xs inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Scan className="w-3 h-3" />
-                          <span>Borrow</span>
-                        </button>
-                      ) : l.status === 'Active / Issued' || l.status === 'Overdue' ? (
-                        <button
-                          onClick={() => processToken(l.tokenCode)}
-                          className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-800 hover:bg-slate-200 font-medium text-xs inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Scan className="w-3 h-3" />
-                          <span>Return</span>
-                        </button>
-                      ) : (
-                        <span className="text-slate-400 text-xs">Restocked</span>
-                      )}
+                      {l.status === 'Approved / Awaiting Pickup' ? 'Pickup pass ready' : ['Active / Issued', 'Overdue'].includes(l.status) ? 'Return pass ready' : '—'}
                     </td>
                   </tr>
                 ))}
